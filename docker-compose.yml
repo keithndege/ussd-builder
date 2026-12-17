@@ -1,0 +1,16 @@
+services:
+  db:
+    image: postgres:16
+    container_name: ussd_builder_db
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${DB_USER:?Set DB_USER in .env}
+      POSTGRES_PASSWORD: ${DB_PASSWORD:?Set DB_PASSWORD in .env}
+      POSTGRES_DB: ${DB_NAME:?Set DB_NAME in .env}
+    ports:
+      - "5432:5432"
+    volumes:
+      - ussd_builder_data:/var/lib/postgresql/data
+
+volumes:
+  ussd_builder_data:

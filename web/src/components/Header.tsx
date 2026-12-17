@@ -1,0 +1,39 @@
+import Link from 'next/link';
+import type { Environment } from '@/lib/types';
+
+export function Header({ env }: { env?: Environment }) {
+  return (
+    <>
+      <header className="app-header">
+        <Link href="/sandbox" className="brand">
+          <span className="brand-mark" aria-hidden="true">
+            *#
+          </span>
+          USSD Builder
+        </Link>
+        <div className="header-spacer" />
+        <nav className="env-switch" aria-label="Environment">
+          <Link href="/sandbox" aria-current={env === 'sandbox' ? 'page' : undefined}>
+            <span className="dot" aria-hidden="true" />
+            Sandbox
+          </Link>
+          <Link href="/live" aria-current={env === 'live' ? 'page' : undefined}>
+            <span className="dot dot-live" aria-hidden="true" />
+            Live
+          </Link>
+        </nav>
+      </header>
+      {env === 'sandbox' && (
+        <div className="env-banner env-banner-sandbox" role="note">
+          Sandbox: changes here never reach real customers.
+        </div>
+      )}
+      {env === 'live' && (
+        <div className="env-banner env-banner-live" role="note">
+          <span className="dot dot-live" aria-hidden="true" />
+          Live is read-only. Promote tested versions from Sandbox.
+        </div>
+      )}
+    </>
+  );
+}

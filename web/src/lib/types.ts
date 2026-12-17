@@ -1,0 +1,123 @@
+// Mirrors api/src/engine/types.ts. Keep the two in sync.
+// These are `type` aliases (not interfaces) so React Flow accepts them as node data.
+
+export type Environment = 'sandbox' | 'live';
+
+export type NodeType =
+  | 'start'
+  | 'menu'
+  | 'input'
+  | 'api'
+  | 'condition'
+  | 'confirm'
+  | 'message'
+  | 'end';
+
+export type ApiOutcome = 'success' | 'notFound' | 'duplicate' | 'systemDown' | 'error';
+
+export type ValidatorKind =
+  | 'none'
+  | 'phone'
+  | 'name'
+  | 'idNumber'
+  | 'measurement'
+  | 'integer'
+  | 'dateFuture'
+  | 'dateOfBirth';
+
+export type MenuOption = { id: string; label: string; value?: string };
+
+export type NodeData = {
+  label?: string;
+  message?: string;
+  options?: MenuOption[];
+  listVar?: string;
+  labelField?: string;
+  valueField?: string;
+  labelTemplate?: string;
+  filterBy?: string;
+  saveAs?: string;
+  validator?: ValidatorKind;
+  errorMessage?: string;
+  min?: number;
+  max?: number;
+  minAge?: number;
+  method?: 'GET' | 'POST';
+  path?: string;
+  body?: string;
+  omitEncryptedHeader?: boolean;
+  outcomes?: ApiOutcome[];
+  mockOutcome?: ApiOutcome;
+  mockResponse?: string;
+  variable?: string;
+  operator?: 'equals' | 'notEquals' | 'contains' | 'exists' | 'notExists';
+  value?: string;
+};
+
+export type FlowNode = {
+  id: string;
+  type: NodeType;
+  position: { x: number; y: number };
+  data: NodeData;
+};
+
+export type FlowEdge = {
+  id: string;
+  source: string;
+  target: string;
+  sourceHandle?: string | null;
+  label?: string;
+};
+
+export type FlowGraph = { nodes: FlowNode[]; edges: FlowEdge[] };
+
+export type FlowSummary = {
+  id: string;
+  environment: Environment;
+  name: string;
+  description: string;
+  currentVersion: number;
+  versionCount: number;
+  nodeCount: number;
+  updatedAt: string;
+};
+
+export type FlowDetail = {
+  id: string;
+  environment: Environment;
+  name: string;
+  description: string;
+  draft: FlowGraph;
+  currentVersion: number;
+  updatedAt: string;
+};
+
+export type VersionSummary = {
+  id: string;
+  version: number;
+  note: string;
+  source: string | null;
+  createdAt: string;
+  isCurrent: boolean;
+};
+
+export type VersionDetail = VersionSummary & { graph: FlowGraph };
+
+export type GraphIssues = { errors: string[]; warnings: string[] };
+
+export type ServerConfig = {
+  ussdEnv: 'test' | 'production';
+  simulatorEnabled: boolean;
+  testApiConfigured: boolean;
+};
+
+export type TemplateInfo = { key: string; name: string; description: string; notes: string[] };
+
+export type SimStep = {
+  sessionId: string;
+  response: string;
+  ended: boolean;
+  activeNodeId: string | null;
+  trace: Array<{ nodeId: string; note?: string }>;
+  vars: Record<string, unknown>;
+};
