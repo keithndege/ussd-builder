@@ -1,6 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useState } from 'react';
+import { useIsAdmin } from './AuthProvider';
 import { ConfirmNameDialog } from './ConfirmNameDialog';
 import { api } from '@/lib/api';
 import type { FlowSummary, RuntimeStats, ServiceCodeLink } from '@/lib/types';
@@ -18,6 +19,7 @@ export function ServiceCodesPanel({ flows }: { flows: FlowSummary[] }) {
   const [code, setCode] = useState('');
   const [flowId, setFlowId] = useState('');
   const [confirming, setConfirming] = useState<{ serviceCode: string; flow: FlowSummary } | null>(null);
+  const isAdmin = useIsAdmin();
 
   const load = useCallback(() => {
     api.serviceCodes().then(setLinks, (e: Error) => setError(e.message));
@@ -80,20 +82,25 @@ export function ServiceCodesPanel({ flows }: { flows: FlowSummary[] }) {
                 {l.flowName ? (
                   <>
                     {l.flowName} <span className="chip chip-live">Live version {l.currentVersion}</span>
+                    {l.updatedBy && <small className="row-note">Linked by {l.updatedBy}</small>}
                   </>
                 ) : (
                   <span className="error-text">The linked flow no longer exists</span>
                 )}
               </span>
-              <button type="button" className="btn btn-sm btn-quiet btn-danger" onClick={() => void remove(l.serviceCode)}>
-                Unlink
-              </button>
+              {isAdmin && (
+                <button type="button" className="btn btn-sm btn-quiet btn-danger" onClick={() => void remove(l.serviceCode)}>
+                  Unlink
+                </button>
+              )}
             </div>
           ))}
         </div>
       )}
       {links && links.length === 0 && <p className="hint">No code is linked yet, so the runtime answers no one.</p>}
 
+      {!isAdmin && <p className="hint">Only admins can link or unlink codes.</p>}
+      {isAdmin && (
       <form
         className="code-form"
         onSubmit={(e) => {
@@ -120,6 +127,7 @@ export function ServiceCodesPanel({ flows }: { flows: FlowSummary[] }) {
           Link code
         </button>
       </form>
+      )}
 
       {confirming && (
         <ConfirmNameDialog

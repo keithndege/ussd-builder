@@ -1,7 +1,11 @@
+'use client';
+
 import Link from 'next/link';
+import { useAuth } from './AuthProvider';
 import type { Environment } from '@/lib/types';
 
-export function Header({ env, page }: { env?: Environment; page?: 'reports' }) {
+export function Header({ env, page }: { env?: Environment; page?: 'reports' | 'users' }) {
+  const { user, signOut } = useAuth();
   return (
     <>
       <header className="app-header">
@@ -15,6 +19,11 @@ export function Header({ env, page }: { env?: Environment; page?: 'reports' }) {
         <Link href="/reports" className="header-link" aria-current={page === 'reports' ? 'page' : undefined}>
           Reports
         </Link>
+        {user?.role === 'admin' && (
+          <Link href="/users" className="header-link" aria-current={page === 'users' ? 'page' : undefined}>
+            Users
+          </Link>
+        )}
         <nav className="env-switch" aria-label="Environment">
           <Link href="/sandbox" aria-current={env === 'sandbox' ? 'page' : undefined}>
             <span className="dot" aria-hidden="true" />
@@ -25,6 +34,16 @@ export function Header({ env, page }: { env?: Environment; page?: 'reports' }) {
             Live
           </Link>
         </nav>
+        {user && (
+          <div className="header-user">
+            <span>
+              {user.name} <small>{user.role === 'admin' ? 'Admin' : 'Editor'}</small>
+            </span>
+            <button type="button" className="btn btn-sm btn-quiet" onClick={() => void signOut()}>
+              Sign out
+            </button>
+          </div>
+        )}
       </header>
       {env === 'sandbox' && (
         <div className="env-banner env-banner-sandbox" role="note">

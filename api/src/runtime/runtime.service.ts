@@ -243,14 +243,15 @@ export class RuntimeService implements OnModuleDestroy {
       flowName: byId.get(l.flowId)?.name ?? null,
       currentVersion: byId.get(l.flowId)?.currentVersion ?? null,
       updatedAt: l.updatedAt,
+      updatedBy: l.updatedBy,
     }));
   }
 
-  async setCode(serviceCode: string, flowId: string, confirmName: string) {
+  async setCode(serviceCode: string, flowId: string, confirmName: string, by: string) {
     const flow = await this.flows.findOne({ where: { id: flowId, environment: 'live' } });
     if (!flow) throw new NotFoundException('That Live flow was not found.');
     if (confirmName.trim() !== flow.name) throw new BadRequestException('Type the flow name to link it to this code.');
-    await this.codes.save(this.codes.create({ serviceCode, flowId }));
+    await this.codes.save(this.codes.create({ serviceCode, flowId, updatedBy: by }));
     this.logger.log(`Code ${serviceCode} now runs Live flow "${flow.name}"`);
     return this.listCodes();
   }

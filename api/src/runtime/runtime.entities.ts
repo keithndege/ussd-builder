@@ -13,6 +13,10 @@ export class ServiceCodeEntity {
 
   @UpdateDateColumn({ type: 'timestamptz' })
   updatedAt: Date;
+
+  /** Email of the admin who linked it. */
+  @Column({ type: 'varchar', length: 254, nullable: true })
+  updatedBy: string | null;
 }
 
 /**

@@ -1463,3 +1463,83 @@ textarea {
   font-size: 14px;
   color: var(--ink-soft);
 }
+
+/* ---------- Sign-in and users ---------- */
+.header-user {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-left: 14px;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--ink);
+}
+.header-user small {
+  margin-left: 4px;
+  font-weight: 500;
+  color: var(--ink-soft);
+}
+.login-page {
+  min-height: 100vh;
+  display: grid;
+  place-items: center;
+  padding: 24px;
+  background: var(--orange-wash);
+}
+.login-card {
+  width: min(420px, 100%);
+  padding: 28px;
+  border-radius: var(--radius);
+  background: var(--white);
+  border: 1px solid var(--line);
+  box-shadow: var(--shadow-pop);
+}
+.login-brand {
+  margin-bottom: 18px;
+}
+.login-card h1 {
+  margin: 0 0 12px;
+  font-size: 24px;
+}
+.login-card .field {
+  margin-bottom: 14px;
+}
+.login-submit {
+  width: 100%;
+  justify-content: center;
+  margin-top: 4px;
+  margin-bottom: 10px;
+}
+.notice-text {
+  color: #11632f;
+  font-weight: 600;
+}
+.row-actions {
+  white-space: nowrap;
+  text-align: right;
+}
+.row-actions .btn + .btn {
+  margin-left: 6px;
+}
+.select-sm {
+  width: auto;
+  padding-top: 4px;
+  padding-bottom: 4px;
+}
+.user-form {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  gap: 12px;
+  align-items: end;
+}
+.user-form .field {
+  margin-bottom: 0;
+}
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}

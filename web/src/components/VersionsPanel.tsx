@@ -1,6 +1,7 @@
 'use client';
 
 import { useState } from 'react';
+import { useIsAdmin } from './AuthProvider';
 import { Icon } from './Icon';
 import type { Environment, VersionSummary } from '@/lib/types';
 
@@ -29,6 +30,7 @@ export function VersionsPanel({
   onClose: () => void;
 }) {
   const [note, setNote] = useState('');
+  const isAdmin = useIsAdmin();
 
   return (
     <div className="drawer" role="complementary" aria-label="Versions">
@@ -57,7 +59,7 @@ export function VersionsPanel({
                 placeholder="Added the KYC steps"
               />
               <span className="hint">
-                A saved version is frozen. Test it, then promote it to Live.
+                A saved version is frozen. Test it, then {isAdmin ? 'promote it to Live' : 'ask an admin to promote it to Live'}.
                 {dirty ? ' Your unsaved changes are saved to the draft first.' : ''}
               </span>
             </div>
@@ -86,6 +88,7 @@ export function VersionsPanel({
               <div className="version-meta">
                 {fmt(v.createdAt)}
                 {v.source ? `, ${v.source}` : ''}
+                {v.createdBy ? `, by ${v.createdBy}` : ''}
               </div>
               <div className="version-actions">
                 {env === 'sandbox' ? (
@@ -93,12 +96,15 @@ export function VersionsPanel({
                     <button type="button" className="btn btn-sm" onClick={() => onRestore(v.version)} disabled={busy}>
                       Open on canvas
                     </button>
-                    <button type="button" className="btn btn-sm btn-primary" onClick={() => onPromote(v.version)} disabled={busy}>
-                      <Icon name="rocket" size={14} /> Promote to Live
-                    </button>
+                    {isAdmin && (
+                      <button type="button" className="btn btn-sm btn-primary" onClick={() => onPromote(v.version)} disabled={busy}>
+                        <Icon name="rocket" size={14} /> Promote to Live
+                      </button>
+                    )}
                   </>
                 ) : (
-                  !v.isCurrent && (
+                  !v.isCurrent &&
+                  isAdmin && (
                     <button type="button" className="btn btn-sm" onClick={() => onRollback(v.version)} disabled={busy}>
                       Roll back to this
                     </button>

@@ -61,6 +61,20 @@ Promote and roll back ask you to type the flow name. The server enforces every r
 
 Screen steps can offer **0. Back** to the previous screen (a switch in their settings).
 
+## Signing in
+
+Everyone signs in with a work email and password (a temporary setup until Google Workspace
+sign-in is approved; the same accounts and roles will carry over).
+
+- **First time:** put a code you make up (16+ characters) in `AUTH_SETUP_CODE` in `api/.env`, restart
+  the API, open the web app, and choose **Create the first admin**.
+- **Editors** build and test in Sandbox. **Admins** can also promote, roll back, link USSD codes and
+  manage people on the **Users** page.
+- New people get a temporary password from an admin and choose their own at first sign-in.
+- 5 wrong passwords lock an account for 15 minutes (an admin can clear it by setting a temporary password).
+- Each saved, promoted or rolled-back version, and each linked code, records who did it.
+- The Africa's Talking callback does not need a sign-in; the secret in its address protects it.
+
 ## Reports
 
 The **Reports** page (link in the header) shows sessions answered by Live flows: sessions per day,

@@ -1,4 +1,7 @@
+import { clearToken, getToken, goToLogin } from './auth';
 import type {
+  AuthStatus,
+  AuthUser,
   Environment,
   FlowDetail,
   FlowGraph,
@@ -10,7 +13,9 @@ import type {
   SessionOutcome,
   ServerConfig,
   ServiceCodeLink,
+  SignInResult,
   SimStep,
+  UserRow,
   TemplateInfo,
   VersionDetail,
   VersionSummary,
@@ -29,11 +34,16 @@ export class ApiError extends Error {
 }
 
 async function request<T>(path: string, init?: { method?: string; body?: unknown }): Promise<T> {
+  const headers: Record<string, string> = {};
+  if (init?.body !== undefined) headers['Content-Type'] = 'application/json';
+  const token = getToken();
+  if (token) headers.Authorization = `Bearer ${token}`;
+
   let response: Response;
   try {
     response = await fetch(`${BASE}${path}`, {
       method: init?.method ?? 'GET',
-      headers: init?.body !== undefined ? { 'Content-Type': 'application/json' } : undefined,
+      headers,
       body: init?.body !== undefined ? JSON.stringify(init.body) : undefined,
       cache: 'no-store',
     });
@@ -47,6 +57,12 @@ async function request<T>(path: string, init?: { method?: string; body?: unknown
     json = text ? JSON.parse(text) : null;
   } catch {
     /* not JSON */
+  }
+
+  // Signed out or the sign-in expired: go to the sign-in page (not for the sign-in calls themselves).
+  if (response.status === 401 && !path.startsWith('/auth/login') && !path.startsWith('/auth/setup')) {
+    clearToken();
+    goToLogin();
   }
 
   if (!response.ok) {
@@ -69,6 +85,24 @@ function query(values: Record<string, string | number | undefined>): string {
 }
 
 export const api = {
+  authStatus: () => request<AuthStatus>('/auth/status'),
+  login: (email: string, password: string) =>
+    request<SignInResult>('/auth/login', { method: 'POST', body: { email, password } }),
+  setup: (body: { code: string; name: string; email: string; password: string }) =>
+    request<SignInResult>('/auth/setup', { method: 'POST', body }),
+  me: () => request<AuthUser>('/auth/me'),
+  logout: () => request<{ ok: true }>('/auth/logout', { method: 'POST', body: {} }),
+  changePassword: (currentPassword: string, newPassword: string) =>
+    request<AuthUser>('/auth/change-password', { method: 'POST', body: { currentPassword, newPassword } }),
+
+  users: () => request<UserRow[]>('/users'),
+  createUser: (body: { name: string; email: string; role: 'editor' | 'admin'; temporaryPassword: string }) =>
+    request<UserRow>('/users', { method: 'POST', body }),
+  updateUser: (id: string, body: { name?: string; role?: 'editor' | 'admin'; active?: boolean }) =>
+    request<UserRow>(`/users/${id}`, { method: 'PATCH', body }),
+  resetPassword: (id: string, temporaryPassword: string) =>
+    request<UserRow>(`/users/${id}/reset-password`, { method: 'POST', body: { temporaryPassword } }),
+
   config: () => request<ServerConfig>('/config'),
   templates: () => request<TemplateInfo[]>('/templates'),
   template: (key: string) => request<TemplateInfo & { graph: FlowGraph }>(`/templates/${key}`),

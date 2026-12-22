@@ -1,4 +1,6 @@
 import { Body, Controller, Delete, Get, Param, ParseIntPipe, Post, Put } from '@nestjs/common';
+import { AdminOnly, CurrentUser } from '../auth/auth.decorators.js';
+import type { AuthUser } from '../auth/auth.entities.js';
 import { FlowsService } from './flows.service.js';
 import { CreateFlowDto, PromoteDto, PublishVersionDto, RollbackDto, UpdateFlowDto, ValidateDto } from './flows.dto.js';
 import { sanitizeGraph } from './sanitize.js';
@@ -56,18 +58,20 @@ export class FlowsController {
   }
 
   @Post(':env/flows/:id/versions')
-  publish(@Param('env') env: string, @Param('id') id: string, @Body() dto: PublishVersionDto) {
-    return this.flows.publishVersion(this.flows.parseEnv(env), id, dto);
+  publish(@Param('env') env: string, @Param('id') id: string, @Body() dto: PublishVersionDto, @CurrentUser() user: AuthUser) {
+    return this.flows.publishVersion(this.flows.parseEnv(env), id, dto, user.email);
   }
 
   /** Always starts from a sandbox flow and writes to Live. */
+  @AdminOnly()
   @Post('sandbox/flows/:id/promote')
-  promote(@Param('id') id: string, @Body() dto: PromoteDto) {
-    return this.flows.promote(id, dto);
+  promote(@Param('id') id: string, @Body() dto: PromoteDto, @CurrentUser() user: AuthUser) {
+    return this.flows.promote(id, dto, user.email);
   }
 
+  @AdminOnly()
   @Post('live/flows/:id/rollback')
-  rollback(@Param('id') id: string, @Body() dto: RollbackDto) {
-    return this.flows.rollback(id, dto);
+  rollback(@Param('id') id: string, @Body() dto: RollbackDto, @CurrentUser() user: AuthUser) {
+    return this.flows.rollback(id, dto, user.email);
   }
 }

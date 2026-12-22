@@ -1,4 +1,6 @@
 import { Body, Controller, Get, Header, HttpCode, NotFoundException, Param, Post, Put } from '@nestjs/common';
+import { AdminOnly, CurrentUser, Public } from '../auth/auth.decorators.js';
+import type { AuthUser } from '../auth/auth.entities.js';
 import { RemoveServiceCodeDto, SetServiceCodeDto, UssdCallbackDto } from './runtime.dto.js';
 import { RuntimeService } from './runtime.service.js';
 
@@ -12,6 +14,7 @@ export class RuntimeController {
    * starting with CON (wait for an answer) or END (close the session).
    * A wrong or missing secret gets 404, as if the address did not exist.
    */
+  @Public() // Africa's Talking cannot sign in; the secret in the address protects this route.
   @Post('ussd/callback/:secret')
   @HttpCode(200)
   @Header('Content-Type', 'text/plain; charset=utf-8')
@@ -26,11 +29,13 @@ export class RuntimeController {
     return this.runtime.listCodes();
   }
 
+  @AdminOnly()
   @Put('live/service-codes')
-  setCode(@Body() dto: SetServiceCodeDto) {
-    return this.runtime.setCode(dto.serviceCode, dto.flowId, dto.confirmName);
+  setCode(@Body() dto: SetServiceCodeDto, @CurrentUser() user: AuthUser) {
+    return this.runtime.setCode(dto.serviceCode, dto.flowId, dto.confirmName, user.email);
   }
 
+  @AdminOnly()
   @Post('live/service-codes/remove')
   @HttpCode(200)
   removeCode(@Body() dto: RemoveServiceCodeDto) {

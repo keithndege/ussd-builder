@@ -65,6 +65,10 @@ export class FlowVersionEntity {
   @Column({ type: 'varchar', length: 200, nullable: true })
   source: string | null;
 
+  /** Email of the person who saved, promoted or rolled back to this version. */
+  @Column({ type: 'varchar', length: 254, nullable: true })
+  createdBy: string | null;
+
   @CreateDateColumn({ type: 'timestamptz' })
   createdAt: Date;
 }

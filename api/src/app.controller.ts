@@ -1,6 +1,7 @@
 import { Controller, Get, NotFoundException, Param } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { DataSource } from 'typeorm';
+import { Public } from './auth/auth.decorators.js';
 import { SimulatorService } from './simulator/simulator.service.js';
 import { getTemplateGraph, TEMPLATES } from './templates/existing-journey.js';
 
@@ -12,6 +13,7 @@ export class AppController {
     private readonly simulator: SimulatorService,
   ) {}
 
+  @Public()
   @Get('health')
   async health() {
     await this.dataSource.query('SELECT 1');

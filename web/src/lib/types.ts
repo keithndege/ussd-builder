@@ -102,6 +102,7 @@ export type VersionSummary = {
   version: number;
   note: string;
   source: string | null;
+  createdBy?: string | null;
   createdAt: string;
   isCurrent: boolean;
 };
@@ -130,7 +131,14 @@ export type ServiceCodeLink = {
   flowName: string | null;
   currentVersion: number | null;
   updatedAt: string;
+  updatedBy?: string | null;
 };
+
+export type Role = 'editor' | 'admin';
+export type AuthUser = { id: string; email: string; name: string; role: Role; mustChangePassword: boolean };
+export type AuthStatus = { needsSetup: boolean; setupEnabled: boolean };
+export type SignInResult = { token: string; expiresAt: string; user: AuthUser };
+export type UserRow = AuthUser & { active: boolean; locked: boolean; lastLoginAt: string | null; createdAt: string };
 
 /** How the Africa's Talking runtime is set up, and how fast it has been answering. */
 export type RuntimeStats = {

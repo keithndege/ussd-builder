@@ -118,6 +118,7 @@ export class FlowsService {
       version: v.version,
       note: v.note,
       source: v.source,
+      createdBy: v.createdBy,
       createdAt: v.createdAt,
       isCurrent: v.version === flow.currentVersion,
     }));
@@ -131,7 +132,7 @@ export class FlowsService {
   }
 
   /** Sandbox: freeze the draft as a new immutable version. */
-  async publishVersion(env: Environment, id: string, dto: PublishVersionDto) {
+  async publishVersion(env: Environment, id: string, dto: PublishVersionDto, by: string) {
     this.requireSandbox(env, 'Save versions');
     const flow = await this.get(env, id);
     const issues = validateGraph(flow.draft);
@@ -139,12 +140,12 @@ export class FlowsService {
       throw new BadRequestException({ message: 'Fix these problems before saving a version.', issues });
     }
     return this.dataSource.transaction((m) =>
-      this.addVersion(m, flow, flow.draft, dto.note ?? '', `sandbox draft`),
+      this.addVersion(m, flow, flow.draft, dto.note ?? '', `sandbox draft`, by),
     );
   }
 
   /** Copies a tested sandbox version to Live. The name must be typed to confirm. */
-  async promote(sandboxId: string, dto: PromoteDto) {
+  async promote(sandboxId: string, dto: PromoteDto, by: string) {
     const source = await this.get('sandbox', sandboxId);
     this.assertConfirmed(dto.confirmName, source.name, 'Type the flow name to promote it to Live.');
 
@@ -170,13 +171,13 @@ export class FlowsService {
         );
       }
       live.description = source.description;
-      await this.addVersion(m, live, version.graph, dto.note ?? version.note, `promoted from sandbox v${version.version}`);
+      await this.addVersion(m, live, version.graph, dto.note ?? version.note, `promoted from sandbox v${version.version}`, by);
       return m.findOneOrFail(FlowEntity, { where: { id: live.id } });
     });
   }
 
   /** Live: make an older version current again by copying it as a new version. */
-  async rollback(liveId: string, dto: RollbackDto) {
+  async rollback(liveId: string, dto: RollbackDto, by: string) {
     const live = await this.get('live', liveId);
     this.assertConfirmed(dto.confirmName, live.name, 'Type the flow name to roll back.');
 
@@ -184,7 +185,7 @@ export class FlowsService {
     if (!old) throw new NotFoundException(`Live version ${dto.version} was not found.`);
 
     return this.dataSource.transaction(async (m) => {
-      await this.addVersion(m, live, old.graph, `Rollback to v${old.version}`, `rollback to v${old.version}`);
+      await this.addVersion(m, live, old.graph, `Rollback to v${old.version}`, `rollback to v${old.version}`, by);
       return m.findOneOrFail(FlowEntity, { where: { id: live.id } });
     });
   }
@@ -195,6 +196,7 @@ export class FlowsService {
     graph: FlowGraph,
     note: string,
     source: string,
+    by: string,
   ) {
     const last = await m
       .createQueryBuilder(FlowVersionEntity, 'v')
@@ -204,7 +206,7 @@ export class FlowsService {
     const next = Number(last?.max ?? 0) + 1;
 
     const version = await m.save(
-      m.create(FlowVersionEntity, { flowId: flow.id, version: next, graph, note: note.trim(), source }),
+      m.create(FlowVersionEntity, { flowId: flow.id, version: next, graph, note: note.trim(), source, createdBy: by }),
     );
     flow.currentVersion = next;
     flow.draft = graph;
