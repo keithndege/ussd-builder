@@ -14,6 +14,7 @@ const VALIDATORS: Array<{ value: ValidatorKind; label: string }> = [
   { value: 'integer', label: 'Whole number' },
   { value: 'dateFuture', label: 'Date today or later (YYYY-MM-DD)' },
   { value: 'dateOfBirth', label: 'Date of birth (YYYY-MM-DD)' },
+  { value: 'pattern', label: 'My own pattern' },
 ];
 
 export function Inspector({
@@ -216,6 +217,55 @@ export function Inspector({
                   <input id={fid('filterBy')} className="input" value={d.filterBy ?? ''} onChange={(e) => set({ filterBy: e.target.value })} placeholder="providerSearch" />
                   <span className="hint">Optional. Lists longer than 6 items are paged with 98 for more and 97 for back.</span>
                 </div>
+                <div className="field">
+                  <span className="label">Extra choices under the list</span>
+                  {(d.options ?? []).map((option, index) => (
+                    <div className="option-row option-row-key" key={option.id}>
+                      <input
+                        className="input"
+                        aria-label={`Extra choice ${index + 1} number`}
+                        placeholder="99"
+                        inputMode="numeric"
+                        value={option.key ?? ''}
+                        onChange={(e) =>
+                          set({
+                            options: (d.options ?? []).map((o) =>
+                              o.id === option.id ? { ...o, key: e.target.value.replace(/\D/g, '').slice(0, 3) } : o,
+                            ),
+                          })
+                        }
+                      />
+                      <input
+                        className="input"
+                        aria-label={`Extra choice ${index + 1} text`}
+                        value={option.label}
+                        onChange={(e) =>
+                          set({ options: (d.options ?? []).map((o) => (o.id === option.id ? { ...o, label: e.target.value } : o)) })
+                        }
+                      />
+                      <button
+                        type="button"
+                        className="icon-btn"
+                        aria-label={`Remove extra choice ${index + 1}`}
+                        onClick={() => set({ options: (d.options ?? []).filter((o) => o.id !== option.id) })}
+                      >
+                        <Icon name="trash" size={15} />
+                      </button>
+                    </div>
+                  ))}
+                  <button
+                    type="button"
+                    className="btn btn-sm"
+                    onClick={() =>
+                      set({ options: [...(d.options ?? []), { id: `x${Date.now().toString(36)}`, label: 'Search again', key: '99' }] })
+                    }
+                  >
+                    <Icon name="plus" size={14} /> Add extra choice
+                  </button>
+                  <span className="hint">
+                    For example 99 Search again, or 0 Return to main menu. Each gets its own exit. Use 0, 7 to 96 or 99.
+                  </span>
+                </div>
               </>
             )}
           </>
@@ -262,6 +312,23 @@ export function Inspector({
                   />
                 </div>
                 {d.validator === 'measurement' && <span className="hint">Set Min to 0 to let agents skip with 0.</span>}
+              </div>
+            )}
+            {d.validator === 'pattern' && (
+              <div className="field">
+                <label htmlFor={fid('pattern')}>Pattern</label>
+                <input
+                  id={fid('pattern')}
+                  className="input textarea-code"
+                  value={d.pattern ?? ''}
+                  onChange={(e) => set({ pattern: e.target.value })}
+                  placeholder="^.{2,}$"
+                  spellCheck={false}
+                />
+                <span className="hint">
+                  A regular expression the whole answer must match. ^.{'{'}2,{'}'}$ means &ldquo;at least 2 characters&rdquo;, ^\d{'{'}4{'}'}$ means
+                  &ldquo;exactly 4 digits&rdquo;. Write the message below.
+                </span>
               </div>
             )}
             {d.validator === 'dateOfBirth' && (

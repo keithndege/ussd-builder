@@ -1,7 +1,7 @@
 // The flow engine: walks a FlowGraph one USSD request at a time.
 // It is pure apart from `io.callApi`, which the caller supplies (mock or real).
 
-import { nextNodeId, findStart, outputHandles } from './graph.js';
+import { nextNodeId, findStart, listExtras, outputHandles, PAGE_SIZE } from './graph.js';
 import { interpolate, getPath, Vars } from './template.js';
 import { validateInput } from './validators.js';
 import { withLeadFields } from './lead.js';
@@ -39,7 +39,7 @@ export interface StepResult {
 }
 
 const MAX_HOPS = 60;
-export const PAGE_SIZE = 6;
+export { PAGE_SIZE };
 
 interface ListItem {
   label: string;
@@ -81,6 +81,7 @@ function renderPrompt(node: FlowNode, state: EngineState, prefix = ''): string {
         const lines = pageItems.map((item, i) => `${i + 1}. ${item.label}`);
         if (start + PAGE_SIZE < items.length) lines.push('98. More');
         if (state.page > 0) lines.push('97. Back');
+        for (const extra of listExtras(d)) lines.push(`${extra.key!.trim()}. ${interpolate(extra.label, state.vars)}`);
         return `CON ${prefix}${text}\n${lines.join('\n')}`;
       }
       const lines = (d.options ?? []).map((o, i) => `${i + 1}. ${interpolate(o.label, state.vars)}`);
@@ -258,6 +259,11 @@ export async function stepFlow(
       if (d.listVar) {
         const items = getListItems(node, state.vars);
         const start = state.page * PAGE_SIZE;
+        const extra = listExtras(d).find((o) => o.key!.trim() === input);
+        if (extra) {
+          trace.push({ nodeId: node.id, note: extra.label });
+          return advance(graph, nextNodeId(graph, node.id, `opt:${extra.id}`), state, io, trace);
+        }
         if (input === '98' && start + PAGE_SIZE < items.length) {
           state.page += 1;
           return retry('');

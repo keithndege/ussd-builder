@@ -1,5 +1,5 @@
 import type { Edge, Node } from '@xyflow/react';
-import type { ApiOutcome, FlowGraph, FlowNode, NodeData, NodeType } from './types';
+import type { ApiOutcome, FlowGraph, FlowNode, MenuOption, NodeData, NodeType } from './types';
 
 export type RfNode = Node<NodeData, NodeType>;
 
@@ -24,6 +24,11 @@ export const KIND_LABELS: Record<NodeType, string> = {
   end: 'End',
 };
 
+/** Extra numbered choices under a list menu (e.g. "99. Search again"). Matches the server. */
+export function listExtras(data: NodeData): MenuOption[] {
+  return (data.options ?? []).filter((o) => typeof o.key === 'string' && o.key.trim() !== '');
+}
+
 /** The exits a node offers. Matches api/src/engine/graph.ts, which the server uses to walk the flow. */
 export function outputHandles(type: NodeType, data: NodeData): string[] {
   switch (type) {
@@ -32,7 +37,9 @@ export function outputHandles(type: NodeType, data: NodeData): string[] {
     case 'message':
       return ['next'];
     case 'menu':
-      return data.listVar ? ['next', 'empty'] : (data.options ?? []).map((o) => `opt:${o.id}`);
+      return data.listVar
+        ? ['next', 'empty', ...listExtras(data).map((o) => `opt:${o.id}`)]
+        : (data.options ?? []).map((o) => `opt:${o.id}`);
     case 'api': {
       const chosen = (data.outcomes ?? []).filter((o) => API_OUTCOMES.includes(o));
       return chosen.length > 0 ? chosen : ['success', 'error'];
@@ -50,6 +57,10 @@ export function exitLabel(type: NodeType, data: NodeData, handle: string): strin
   if (type === 'menu') {
     if (handle === 'next') return 'Choice made';
     if (handle === 'empty') return 'List is empty';
+    if (data.listVar) {
+      const extra = listExtras(data).find((o) => `opt:${o.id}` === handle);
+      return extra ? `${extra.key}. ${extra.label || '(empty)'}` : handle;
+    }
     const index = (data.options ?? []).findIndex((o) => `opt:${o.id}` === handle);
     const option = data.options?.[index];
     return option ? `${index + 1}. ${option.label || '(empty)'}` : handle;

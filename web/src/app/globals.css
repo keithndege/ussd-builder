@@ -1132,3 +1132,6 @@ textarea {
   filter: brightness(0.97);
   text-decoration: underline;
 }
+.option-row-key {
+  grid-template-columns: 64px 1fr auto;
+}

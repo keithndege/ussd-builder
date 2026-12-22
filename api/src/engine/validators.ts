@@ -103,6 +103,19 @@ export function validateDateOfBirth(
   return { valid: true, value: input.trim() };
 }
 
+/** Longest pattern a flow may use. Keeps checks quick on the server. */
+export const MAX_PATTERN_LENGTH = 200;
+
+/** Turns a step's pattern text into a regular expression, or null if it is missing or broken. */
+export function compilePattern(pattern: string | undefined): RegExp | null {
+  if (!pattern || pattern.length > MAX_PATTERN_LENGTH) return null;
+  try {
+    return new RegExp(pattern);
+  } catch {
+    return null;
+  }
+}
+
 /** Validates one typed answer according to the input node's settings. */
 export function validateInput(
   kind: ValidatorKind | undefined,
@@ -146,6 +159,13 @@ export function validateInput(
     case 'dateOfBirth': {
       const result = validateDateOfBirth(input, data.minAge ?? 18, now);
       return result.valid ? result : fail(result.error);
+    }
+    case 'pattern': {
+      const regex = compilePattern(data.pattern);
+      if (!regex) return fail('This question has no valid answer pattern. Please contact support.');
+      return input.length > 0 && input.length <= 160 && regex.test(input)
+        ? { valid: true, value: input }
+        : fail('Invalid entry. Try again:');
     }
     case 'none':
     case undefined:

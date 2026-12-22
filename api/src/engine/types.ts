@@ -28,13 +28,20 @@ export type ValidatorKind =
   | 'measurement'
   | 'integer'
   | 'dateFuture'
-  | 'dateOfBirth';
+  | 'dateOfBirth'
+  /** The answer must match `pattern`, a regular expression. */
+  | 'pattern';
 
 export interface MenuOption {
   id: string;
   label: string;
   /** Value saved into the variable when this option is chosen. Defaults to the label. */
   value?: string;
+  /**
+   * Only for menus built from a list: the number the agent types for this extra choice,
+   * such as "99" for "Search again" or "0" for "Return to main menu". It is shown below the list.
+   */
+  key?: string;
 }
 
 export interface NodeData {
@@ -63,6 +70,8 @@ export interface NodeData {
   min?: number;
   max?: number;
   minAge?: number;
+  /** For the "pattern" check: a regular expression the whole answer must match, e.g. ^.{2,}$ */
+  pattern?: string;
 
   // api
   method?: 'GET' | 'POST';

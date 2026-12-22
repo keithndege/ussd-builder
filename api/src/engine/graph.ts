@@ -1,4 +1,8 @@
-import { FlowEdge, FlowGraph, FlowNode, API_OUTCOMES } from './types.js';
+import { FlowEdge, FlowGraph, FlowNode, MenuOption, API_OUTCOMES } from './types.js';
+import { compilePattern } from './validators.js';
+
+/** List menus show this many items per page. */
+export const PAGE_SIZE = 6;
 import { interpolateJson } from './template.js';
 
 /** The output handles (exits) a node offers. Edges use these ids as `sourceHandle`. */
@@ -10,7 +14,9 @@ export function outputHandles(node: FlowNode): string[] {
     case 'message':
       return ['next'];
     case 'menu':
-      return d.listVar ? ['next', 'empty'] : (d.options ?? []).map((o) => `opt:${o.id}`);
+      return d.listVar
+        ? ['next', 'empty', ...listExtras(d).map((o) => `opt:${o.id}`)]
+        : (d.options ?? []).map((o) => `opt:${o.id}`);
     case 'api': {
       const chosen = (d.outcomes ?? []).filter((o) => API_OUTCOMES.includes(o));
       return chosen.length > 0 ? chosen : ['success', 'error'];
@@ -23,6 +29,17 @@ export function outputHandles(node: FlowNode): string[] {
     default:
       return [];
   }
+}
+
+/** Extra numbered choices under a list menu (e.g. "99. Search again"). Only options with a key count. */
+export function listExtras(d: FlowNode['data']): MenuOption[] {
+  return (d?.options ?? []).filter((o) => typeof o.key === 'string' && o.key.trim() !== '');
+}
+
+/** Numbers the list itself uses: 1 to 6 for items, 97 back and 98 more. */
+function reservedKey(key: string): boolean {
+  const n = Number(key);
+  return key === '97' || key === '98' || (n >= 1 && n <= PAGE_SIZE);
 }
 
 export function findStart(graph: FlowGraph): FlowNode | undefined {
@@ -97,6 +114,15 @@ export function validateGraph(graph: FlowGraph): GraphIssues {
     if (n.type === 'menu') {
       if (!d.listVar && (d.options ?? []).length === 0) error(`Menu ${name} needs at least one option.`, n.id);
       if (d.listVar && !d.labelField && !d.labelTemplate) error(`Menu ${name} builds from a list, so it needs a label field.`, n.id);
+      if (d.listVar) {
+        const keys = listExtras(d).map((o) => o.key!.trim());
+        for (const key of keys) {
+          if (!/^\d{1,3}$/.test(key) || reservedKey(key)) {
+            error(`Menu ${name} has an extra choice numbered "${key}". Use 0, 7 to 96 or 99: 1 to 6, 97 and 98 belong to the list.`, n.id);
+          }
+        }
+        if (new Set(keys).size !== keys.length) error(`Menu ${name} uses the same number for two extra choices.`, n.id);
+      }
       if (!d.saveAs) warn(`Menu ${name} does not save the choice to a variable.`, n.id);
       if (!d.listVar) {
         const text = [d.message ?? '', ...(d.options ?? []).map((o, i) => `${i + 1}. ${o.label}`)].join('\n');
@@ -108,6 +134,9 @@ export function validateGraph(graph: FlowGraph): GraphIssues {
     if (n.type === 'input') {
       if (!d.saveAs) error(`Input ${name} needs a variable name to save the answer.`, n.id);
       if (!d.message) error(`Input ${name} needs a prompt.`, n.id);
+      if (d.validator === 'pattern' && !compilePattern(d.pattern)) {
+        error(`Input ${name} checks a pattern, but the pattern is missing or not valid.`, n.id);
+      }
     }
     if (n.type === 'api') {
       if (!d.path || !d.path.startsWith('/')) error(`API call ${name} needs a path starting with /.`, n.id);

@@ -184,3 +184,31 @@ from dialling the real code.
 2. Create the three `.env` files for the builder and run it locally (section 4).
 3. Decide which differences in section 6.3 should be fixed in the template.
 4. Plan the Africa's Talking runtime (section 7) as its own step.
+
+---
+
+## 9. Stage 3 decisions (22 December 2026)
+
+Each difference in sections 6.2 and 6.3 was reviewed. The template in
+`api/src/templates/existing-journey.ts` now follows these choices, and each one has a test in
+`api/src/engine/engine.spec.ts`.
+
+| Difference | Decision | What the agent sees now |
+|---|---|---|
+| Retry limits (phone, names, second failed registration) | **Keep the builder** | Wrong answers are asked again, with no limit |
+| Provider search | **Old checks + paging** | "Enter at least 2 characters.", "No matching provider found.", `99. Search again`; matches paged 6 at a time |
+| Status check, option 1 | **Old stage names** | "Perform KYC", "Add TDH", "Add Next of Kin Details", "Continue to CDS", "Proceed to conversion"; stage 7 offers "Back to main menu" |
+| Cancel / retry exits, pump menu `0`, final stage | **Return to main menu** | Cancel on the KYC, next of kin, CDS1 and conversion confirm screens, and "Return to main menu" after a failed save, go to the main menu. The pump menu has `0. Return to main menu` |
+| Lead source numbers, pump picking | **Builder style** | Lists start at 1 and are picked by position |
+| Pump price | **Old format** | `45,000` |
+| Confirm screen | **Old layout** | `First Name:`, `Last Name:`, `Lead Source:` on separate lines; `Provider:` only when there is one |
+| TDH calculation fails | **Old behaviour** | The backend's own message, or the fixed message when it gives none |
+| Location length | **Keep 160** | Up to 160 characters |
+| Dates | **Keep Nairobi time** | Correct between midnight and 3 am |
+| "Failed to save" wording | **Old wording** | e.g. "KYC details could not be saved." |
+
+Still different on purpose: the pump option `tag` (index.js adds " (tag)" after the price when the
+backend sends one) is not shown, and the provider list header is "Matching providers:" without the count.
+Agent verification (`check-agent`) is built in Stage 4.
+
+To get these changes into a Sandbox flow, copy the "Existing USSD journey" template to Sandbox again.

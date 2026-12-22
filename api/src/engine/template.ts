@@ -1,12 +1,12 @@
 // {{variable}} templating used in screen text, API paths and JSON bodies.
 //
-// Modifiers: {{name:upper}}, {{name:lower}}, and for JSON bodies {{name:number}} and
+// Modifiers: {{name:upper}}, {{name:lower}}, {{price:comma}} (45000 -> 45,000), and for JSON bodies {{name:number}} and
 // {{name:optional}} (a number, or left out of the request when empty or 0).
 // {{now}} is the current time as an ISO string when no variable called "now" exists.
 
 export type Vars = Record<string, any>;
 
-const TOKEN = /\{\{\s*([\w.]+)(?::(number|optional|upper|lower))?\s*\}\}/g;
+const TOKEN = /\{\{\s*([\w.]+)(?::(number|optional|upper|lower|comma))?\s*\}\}/g;
 
 export function getPath(vars: Vars, path: string): any {
   if (path === 'now' && (vars == null || vars.now === undefined)) return new Date().toISOString();
@@ -22,6 +22,11 @@ function toText(value: unknown): string {
 function applyCase(text: string, modifier?: string): string {
   if (modifier === 'upper') return text.toUpperCase();
   if (modifier === 'lower') return text.toLowerCase();
+  if (modifier === 'comma') {
+    // Thousands separators for whole and decimal numbers; anything else is left as it is.
+    const n = Number(text);
+    return text.trim() !== '' && Number.isFinite(n) ? n.toLocaleString('en-US', { maximumFractionDigits: 2 }) : text;
+  }
   return text;
 }
 

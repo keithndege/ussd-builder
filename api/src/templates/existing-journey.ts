@@ -7,11 +7,11 @@ import { ApiOutcome, FlowEdge, FlowGraph, FlowNode, NodeData, NodeType } from '.
 export const EXISTING_JOURNEY_KEY = 'existing-journey';
 
 export const TEMPLATE_NOTES = [
-  'Lists from the API (lead sources, products, pay plans, pumps) are numbered from 1 here. index.js numbers lead sources from 0.',
-  'Provider search shows the matches in pages of 6 with "98. More" instead of the first 10 results.',
-  'Pump prices show without thousands separators (45000, not 45,000). Pumps are picked by position in the list; index.js matches the typed number to each pump option number.',
-  'A lead at the final stage (7) ends with a message here. index.js offers "Back to main menu".',
-  'Cancel and retry-exit options end the session here to keep the diagram readable. index.js returns to the main menu.',
+  'Lists from the API (lead sources, products, pay plans, pumps) are numbered from 1 and picked by position. index.js numbers lead sources from 0 and picks pumps by their option number.',
+  'Provider search shows every match in pages of 6 with "98. More", where index.js shows the first 10. The 2-letter minimum, "No matching provider found" and "99. Search again" work as in index.js.',
+  'Wrong answers are asked again with no limit. index.js ends the session after a second wrong phone number, a wrong name or a second failed registration.',
+  'Location answers can be up to 160 characters (index.js allows 80).',
+  'The main menu greeting has a space after the agent name (index.js runs "Jane!Select" together).',
   'Agent verification (check-agent) happens before the flow starts in index.js. The simulator fills in agentId, agentName and agentPhone instead.',
 ];
 
@@ -115,6 +115,7 @@ class Builder {
     body: string,
     onSuccess: string,
     duplicateMessage: string,
+    failMessage: string,
     extra: Partial<NodeData> = {},
     mockResponse = '{}',
   ): string {
@@ -127,15 +128,14 @@ class Builder {
     });
     this.end(`${key}-dup`, 'Already exists', col, row + 1, duplicateMessage);
     this.end(`${key}-down`, 'System down', col + 1, row + 1, 'System is temporarily down. Please try again later');
-    this.menu(`${key}-retry`, 'Retry?', col + 2, row + 1, 'Could not be saved.', ['Retry', 'Return to main menu']);
-    this.end(`${key}-cancel`, 'Back to main menu', col + 3, row + 1, 'Dial again to return to the main menu.');
+    this.menu(`${key}-retry`, 'Retry?', col + 2, row + 1, failMessage, ['Retry', 'Return to main menu']);
 
     this.link(id, 'success', onSuccess);
     this.link(id, 'duplicate', `${key}-dup`);
     this.link(id, 'systemDown', `${key}-down`);
     this.link(id, 'error', `${key}-retry`);
     this.link(`${key}-retry`, 'opt:o1', id);
-    this.link(`${key}-retry`, 'opt:o2', `${key}-cancel`);
+    this.link(`${key}-retry`, 'opt:o2', 'main');
     return id;
   }
 }
@@ -183,13 +183,23 @@ export function buildExistingJourney(): FlowGraph {
     mockResponse: '[{"tkey":"I1","answer":"Nakuru IPOS"},{"tkey":"I2","answer":"Eldoret IPOS"}]',
   });
   b.end('reg-prov-err', 'No providers', 11, 2, 'Unable to retrieve providers. Please try again later.');
-  b.input('reg-search', 'Search provider', 11, 1, 'Search Provider:\nEnter any part of the provider name:', 'providerSearch', 'none');
-  b.listMenu('reg-provider', 'Pick provider', 12, 1, 'Matching providers:', { listVar: 'providers', labelField: 'answer', valueField: 'tkey', filterBy: 'providerSearch' }, 'providerId');
+  const searchPrompt = 'Search Provider:\nEnter any part of the provider name:';
+  const searchCheck: Partial<NodeData> = { pattern: '^.{2,}$', errorMessage: `Enter at least 2 characters.\n${searchPrompt}` };
+  b.input('reg-search', 'Search provider', 11, 1, searchPrompt, 'providerSearch', 'pattern', searchCheck);
+  b.input('reg-search-none', 'No match', 12, 2, `No matching provider found.\n${searchPrompt}`, 'providerSearch', 'pattern', searchCheck);
+  b.listMenu('reg-provider', 'Pick provider', 12, 1, 'Matching providers:', {
+    listVar: 'providers', labelField: 'answer', valueField: 'tkey', filterBy: 'providerSearch',
+    options: [{ id: 'again', label: 'Search again', key: '99' }],
+  }, 'providerId');
 
-  b.add('reg-confirm', 'confirm', 'Confirm customer', 10, 3, {
-    message: 'Confirm Customer Details:\nPhone: {{clientPhone}}\nName: {{firstName}} {{lastName}}\nLocation: {{location}}\nSource: {{sourceIdLabel}}\nProvider: {{providerIdLabel}}',
+  const customerDetails =
+    'Confirm Customer Details:\nPhone: {{clientPhone}}\nFirst Name: {{firstName}}\nLast Name: {{lastName}}\nLocation: {{location}}\nLead Source: {{sourceIdLabel}}';
+  b.add('reg-confirm', 'confirm', 'Confirm customer', 10, 3, { message: customerDetails });
+  b.add('reg-confirm-provider', 'confirm', 'Confirm customer (provider)', 13, 1, {
+    message: `${customerDetails}\nProvider: {{providerIdLabel}}`,
   });
   b.end('reg-confirm-cancel', 'Cancelled', 10, 4, 'Registration cancelled. Thank you.');
+  // Used by "Retry registration" to send the same kind of request again.
   b.cond('reg-has-provider', 'Has provider?', 11, 3, 'providerIdLabel', '', 'exists');
 
   const baseBody =
@@ -235,10 +245,14 @@ export function buildExistingJourney(): FlowGraph {
   b.link('reg-prov-ipos', 'success', 'reg-search');
   b.link('reg-prov-ipos', 'error', 'reg-prov-err');
   b.next('reg-search', 'reg-provider');
-  b.link('reg-provider', 'next', 'reg-confirm');
-  b.link('reg-provider', 'empty', 'reg-search');
-  b.link('reg-confirm', 'confirm', 'reg-has-provider');
+  b.link('reg-provider', 'next', 'reg-confirm-provider');
+  b.link('reg-provider', 'empty', 'reg-search-none');
+  b.link('reg-provider', 'opt:again', 'reg-search');
+  b.next('reg-search-none', 'reg-provider');
+  b.link('reg-confirm', 'confirm', 'reg-submit');
   b.link('reg-confirm', 'cancel', 'reg-confirm-cancel');
+  b.link('reg-confirm-provider', 'confirm', 'reg-submit-provider');
+  b.link('reg-confirm-provider', 'cancel', 'reg-confirm-cancel');
   b.link('reg-has-provider', 'true', 'reg-submit-provider');
   b.link('reg-has-provider', 'false', 'reg-submit');
   for (const id of ['reg-submit-provider', 'reg-submit']) {
@@ -266,16 +280,19 @@ export function buildExistingJourney(): FlowGraph {
     saveAs: 'status',
     mockResponse: '{"currentStage":{"order":2,"key":"KYC"}}',
   });
-  b.menu('st-info', 'Lead found', 3, 6, "{{lead.leadName}} exists in the system.\nLead's next stage is {{status.currentStage.key}}", ['Continue to next stage', 'Back to main menu']);
-  const stageRoutes: Array<[string, number, string]> = [
-    ['st-is-2', 2, 'kyc-id'],
-    ['st-is-3', 3, 'tdh-water'],
-    ['st-is-4', 4, 'nok-first'],
-    ['st-is-5', 5, 'cds-phone'],
-    ['st-is-6', 6, 'conv-pay'],
+  // One screen per stage, so option 1 can say what comes next. Stage 7 is complete.
+  const stageRoutes: Array<[number, string, string]> = [
+    [2, 'Perform KYC', 'kyc-id'],
+    [3, 'Add TDH', 'tdh-water'],
+    [4, 'Add Next of Kin Details', 'nok-first'],
+    [5, 'Continue to CDS', 'cds-phone'],
+    [6, 'Proceed to conversion', 'conv-pay'],
+    [7, 'Back to main menu', 'main'],
   ];
-  stageRoutes.forEach(([id, order], i) => {
-    b.cond(id, `Stage ${order}?`, 4 + i, 6, 'status.currentStage.order', String(order));
+  const statusText = "{{lead.leadName}} exists in the system.\nLead's next stage is {{status.currentStage.key}}";
+  stageRoutes.forEach(([order, action], i) => {
+    b.cond(`st-is-${order}`, `Stage ${order}?`, 3 + i, 6, 'status.currentStage.order', String(order));
+    b.menu(`st-info-${order}`, `Stage ${order} found`, 3 + i, 7, statusText, [action, 'Back to main menu']);
   });
   b.end('st-other', 'Completed or other', 9, 6, "{{lead.leadName}} exists in the system.\nCurrent stage: {{status.currentStage.key}}");
 
@@ -285,13 +302,13 @@ export function buildExistingJourney(): FlowGraph {
   b.link('st-check', 'error', 'st-err');
   b.link('st-notfound', 'opt:o1', 'main');
   b.link('st-notfound', 'opt:o2', 'st-exit');
-  b.link('st-status', 'success', 'st-info');
+  b.link('st-status', 'success', 'st-is-2');
   b.link('st-status', 'error', 'st-err');
-  b.link('st-info', 'opt:o1', 'st-is-2');
-  b.link('st-info', 'opt:o2', 'main');
-  stageRoutes.forEach(([id, , target], i) => {
-    b.link(id, 'true', target);
-    b.link(id, 'false', i + 1 < stageRoutes.length ? stageRoutes[i + 1][0] : 'st-other');
+  stageRoutes.forEach(([order, , target], i) => {
+    b.link(`st-is-${order}`, 'true', `st-info-${order}`);
+    b.link(`st-is-${order}`, 'false', i + 1 < stageRoutes.length ? `st-is-${stageRoutes[i + 1][0]}` : 'st-other');
+    b.link(`st-info-${order}`, 'opt:o1', target);
+    b.link(`st-info-${order}`, 'opt:o2', 'main');
   });
 
   // ---------- KYC ----------
@@ -304,13 +321,13 @@ export function buildExistingJourney(): FlowGraph {
   b.menu('kyc-gender', 'Gender', 2, 9, "Select customer's Gender:", ['Male', 'Female'], 'gender');
   b.input('kyc-dob', 'Date of birth', 3, 9, "Enter customer's Date of Birth (YYYY-MM-DD):", 'dob', 'dateOfBirth', { minAge: 18 });
   b.add('kyc-confirm', 'confirm', 'Confirm KYC', 4, 9, { message: 'Confirm KYC Details:\nID Number: {{idNumber}}\nGender: {{gender}}\nDOB: {{dob}}' });
-  b.end('kyc-confirm-cancel', 'Cancelled', 4, 10, 'Dial again to return to the main menu.');
   b.menu('kyc-done', 'KYC saved', 6, 9, 'KYC details saved successfully!\nProceed to TDH assessment?', ['Continue to TDH', 'Return to main menu']);
   b.submit(
     'kyc', 'Save KYC', 5, 9, '/api/v1/ussd/kyc',
     `{"leadId":"${LEAD_ID}","idNumber":"{{idNumber}}","gender":"{{gender:upper}}","dateOfBirth":"{{dob}}"}`,
     'kyc-done',
     'KYC details for this lead already exist in our system.',
+    'KYC details could not be saved.',
   );
   b.link('kyc-id', 'next', 'kyc-id-check');
   b.link('kyc-id-check', 'success', 'kyc-id-again');
@@ -321,7 +338,7 @@ export function buildExistingJourney(): FlowGraph {
   b.link('kyc-gender', 'opt:o1', 'kyc-dob');
   b.link('kyc-gender', 'opt:o2', 'kyc-dob');
   b.link('kyc-confirm', 'confirm', 'kyc-submit');
-  b.link('kyc-confirm', 'cancel', 'kyc-confirm-cancel');
+  b.link('kyc-confirm', 'cancel', 'main');
   b.link('kyc-done', 'opt:o1', 'tdh-water');
   b.link('kyc-done', 'opt:o2', 'main');
 
@@ -347,9 +364,12 @@ export function buildExistingJourney(): FlowGraph {
     mockResponse: '{"calculationId":501,"tdh":42.5,"options":[{"option":1,"name":"SunPump 600","priceKes":45000},{"option":2,"name":"SunPump 900","priceKes":62000}]}',
   });
   b.end('tdh-down', 'System down', 8, 13, 'System is temporarily down. Please try again later');
-  b.end('tdh-calc-err', 'Calculation failed', 9, 13, 'Failed to calculate TDH. Please try again.');
+  b.cond('tdh-has-error', 'Backend gave a reason?', 9, 13, 'lastError', '', 'exists');
+  b.end('tdh-calc-reason', 'Calculation failed (reason)', 10, 13, '{{lastError}}');
+  b.end('tdh-calc-err', 'Calculation failed', 10, 14, 'Failed to calculate TDH. Please try again.');
   b.listMenu('tdh-pump', 'Choose pump', 9, 12, 'Based on a total head of {{tdh.tdh}}m, kindly choose a recommended pump:', {
-    listVar: 'tdh.options', labelTemplate: '{{name}} - KES {{priceKes}}', valueField: 'option',
+    listVar: 'tdh.options', labelTemplate: '{{name}} - KES {{priceKes:comma}}', valueField: 'option',
+    options: [{ id: 'home', label: 'Return to main menu', key: '0' }],
   }, 'pumpOption');
   b.menu('tdh-no-pumps', 'TDH saved', 9, 14, 'TDH details saved successfully!\nProceed to Next of Kin?', ['Continue to Next of Kin', 'Return to main menu']);
   b.menu('tdh-done', 'Pump saved', 11, 12, 'Pump ({{pumpOptionItem.name}}) saved!\nProceed to Next of Kin?', ['Continue to Next of Kin', 'Return to main menu']);
@@ -358,6 +378,7 @@ export function buildExistingJourney(): FlowGraph {
     `{"leadId":"${LEAD_ID}","calculationId":{{tdh.calculationId:number}},"option":{{pumpOption:number}}}`,
     'tdh-done',
     'A pump has already been selected for this lead.',
+    'Pump selection could not be saved.',
     { omitEncryptedHeader: true },
   );
   b.link('tdh-water', 'opt:o1', 'tdh-is-borehole');
@@ -377,9 +398,12 @@ export function buildExistingJourney(): FlowGraph {
   b.next('tdh-farm', 'tdh-calc');
   b.link('tdh-calc', 'success', 'tdh-pump');
   b.link('tdh-calc', 'systemDown', 'tdh-down');
-  b.link('tdh-calc', 'error', 'tdh-calc-err');
+  b.link('tdh-calc', 'error', 'tdh-has-error');
+  b.link('tdh-has-error', 'true', 'tdh-calc-reason');
+  b.link('tdh-has-error', 'false', 'tdh-calc-err');
   b.link('tdh-pump', 'next', 'tdh-pump-submit');
   b.link('tdh-pump', 'empty', 'tdh-no-pumps');
+  b.link('tdh-pump', 'opt:home', 'main');
   b.link('tdh-no-pumps', 'opt:o1', 'nok-first');
   b.link('tdh-no-pumps', 'opt:o2', 'main');
   b.link('tdh-done', 'opt:o1', 'nok-first');
@@ -400,13 +424,13 @@ export function buildExistingJourney(): FlowGraph {
   b.add('nok-confirm', 'confirm', 'Confirm next of kin', 9, 16, {
     message: 'Confirm Next of Kin:\nName: {{nokFirstName}} {{nokLastName}}\nID: {{nokIdNumber}}\nPhone: {{nokPhone}}\nGender: {{nokGender}}\nDOB: {{nokDob}}\nRelation: {{nokRelationship}}',
   });
-  b.end('nok-confirm-cancel', 'Cancelled', 9, 17, 'Dial again to return to the main menu.');
   b.menu('nok-done', 'Next of kin saved', 11, 16, 'Next of kin successfully created.', ['Proceed to CDS 1', 'Return to main menu']);
   b.submit(
     'nok', 'Save next of kin', 10, 16, '/api/v1/ussd/next-of-kin-details',
     `{"leadId":"${LEAD_ID}","firstName":"{{nokFirstName}}","lastName":"{{nokLastName}}","phoneNumber":"{{nokPhone}}","gender":"{{nokGender:upper}}","idNumber":"{{nokIdNumber}}","relationship":"{{nokRelationship}}","dateOfBirth":"{{nokDob}}"}`,
     'nok-done',
     'Next of Kin details for this lead already exist in our system.',
+    'Next of Kin details could not be saved.',
   );
   b.next('nok-first', 'nok-last');
   b.next('nok-last', 'nok-id');
@@ -423,7 +447,7 @@ export function buildExistingJourney(): FlowGraph {
   b.next('nok-dob', 'nok-rel');
   for (let i = 1; i <= 5; i++) b.link('nok-rel', `opt:o${i}`, 'nok-confirm');
   b.link('nok-confirm', 'confirm', 'nok-submit');
-  b.link('nok-confirm', 'cancel', 'nok-confirm-cancel');
+  b.link('nok-confirm', 'cancel', 'main');
   b.link('nok-done', 'opt:o1', 'cds-phone');
   b.link('nok-done', 'opt:o2', 'main');
 
@@ -438,7 +462,6 @@ export function buildExistingJourney(): FlowGraph {
   b.add('cds-confirm', 'confirm', 'Confirm CDS1', 5, 19, {
     message: 'Confirm CDS1 Details:\nPhone Duration: {{phoneDuration}}\nFarmer Period: {{farmerPeriod}}\nDeposit Date: {{depositDate}}\nOwns Land: {{ownsLand}}\nHousehold Size: {{householdMembers}}',
   });
-  b.end('cds-confirm-cancel', 'Cancelled', 5, 20, 'Dial again to return to the main menu.');
   b.menu('cds-done', 'CDS1 saved', 7, 19, 'CDS1 created successfully.', ['Continue to Conversion', 'Return to main menu']);
   const answer = (tkey: string, value: string) => `{"tkey":"${tkey}","value":"${value}","columnName":null,"tableName":null}`;
   b.submit(
@@ -452,6 +475,7 @@ export function buildExistingJourney(): FlowGraph {
     ].join(',')}]}`,
     'cds-done',
     'CDS1 details for this lead already exist in our system.',
+    'CDS1 details could not be saved.',
   );
   for (let i = 1; i <= 11; i++) b.link('cds-phone', `opt:o${i}`, 'cds-farmer');
   for (let i = 1; i <= 4; i++) b.link('cds-farmer', `opt:o${i}`, 'cds-deposit');
@@ -460,7 +484,7 @@ export function buildExistingJourney(): FlowGraph {
   b.link('cds-land', 'opt:o2', 'cds-household');
   b.next('cds-household', 'cds-confirm');
   b.link('cds-confirm', 'confirm', 'cds-submit');
-  b.link('cds-confirm', 'cancel', 'cds-confirm-cancel');
+  b.link('cds-confirm', 'cancel', 'main');
   b.link('cds-done', 'opt:o1', 'conv-pay');
   b.link('cds-done', 'opt:o2', 'main');
 
@@ -482,13 +506,13 @@ export function buildExistingJourney(): FlowGraph {
   b.add('conv-confirm', 'confirm', 'Confirm conversion', 6, 22, {
     message: 'Confirm Conversion Details:\nPayment: {{paymentMethod}}\nProduct: {{productIdLabel}}\nPayplan: {{payPlanIdLabel}}\nQuantity: {{quantity}}',
   });
-  b.end('conv-confirm-cancel', 'Cancelled', 6, 23, 'Dial again to return to the main menu.');
   b.end('conv-done', 'Converted', 8, 22, 'Conversion was successful. Thank you.');
   b.submit(
     'conv', 'Convert lead', 7, 22, '/api/v1/ussd/convert',
     `{"leadId":"${LEAD_ID}","productId":"{{productId}}","productQty":"{{quantity}}","paymentMethod":"{{paymentMethod}}","payPlanId":"{{payPlanId}}","createdById":"{{agentId}}","vatValue":"0","externalIdSource":"USSD","externalId":"USSD"}`,
     'conv-done',
     'This lead has already been converted.',
+    'Conversion could not be completed.',
   );
   b.link('conv-pay', 'opt:o1', 'conv-products');
   b.link('conv-pay', 'opt:o2', 'conv-products');
@@ -502,7 +526,7 @@ export function buildExistingJourney(): FlowGraph {
   b.link('conv-plan', 'empty', 'conv-plans-err');
   b.next('conv-qty', 'conv-confirm');
   b.link('conv-confirm', 'confirm', 'conv-submit');
-  b.link('conv-confirm', 'cancel', 'conv-confirm-cancel');
+  b.link('conv-confirm', 'cancel', 'main');
 
   return { nodes: b.nodes, edges: b.edges };
 }

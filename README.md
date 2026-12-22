@@ -63,32 +63,33 @@ Promote and roll back ask you to type the flow name. The server enforces every r
 
 | Step | Use it for |
 |---|---|
-| Menu | Numbered choices, or a list from an API call (paged 6 at a time with 98 more and 97 back) |
-| Question | A typed answer, checked as phone, name, ID number, measurement, whole number, future date or date of birth |
+| Menu | Numbered choices, or a list from an API call (paged 6 at a time with 98 more and 97 back). A list can have extra choices such as `99. Search again` or `0. Return to main menu` |
+| Question | A typed answer, checked as phone, name, ID number, measurement, whole number, future date, date of birth, or your own pattern with its own message |
 | Confirm | 1 confirm, 2 cancel |
 | Message | Show text, then go on |
 | End | Close the session |
 | API call | GET or POST to your backend, with exits for Success, Not found, Already exists, System down and Error |
 | Condition | Branch yes or no on a saved value |
 
-Saved answers are inserted with `{{name}}`. Reach into an API response with dots (`{{lead.leadId}}`). In JSON bodies use `{{count:number}}` for a number, `{{farmSize:optional}}` for a number that is left out when skipped, and `{{gender:upper}}` for upper case. After a lead API call, `{{lead.leadId}}` and `{{lead.leadName}}` always work, whichever shape the backend answers with.
+Saved answers are inserted with `{{name}}`. Reach into an API response with dots (`{{lead.leadId}}`). Use `{{price:comma}}` to show 45000 as 45,000. In JSON bodies use `{{count:number}}` for a number, `{{farmSize:optional}}` for a number that is left out when skipped, and `{{gender:upper}}` for upper case. After a lead API call, `{{lead.leadId}}` and `{{lead.leadName}}` always work, whichever shape the backend answers with.
 
 Dates are checked in the Africa/Nairobi time zone.
 
 ## How the existing journey template differs from `index.js`
 
-- Lists from the API are numbered from 1 (index.js numbers lead sources from 0).
-- Provider search shows matches six at a time.
-- Cancel and some retry exits end the session, where index.js returns to the main menu.
-- Pump prices show without thousands separators, and pumps are picked by list position.
-- A lead at the final stage ends with a message instead of offering "Back to main menu".
+These were reviewed one by one in Stage 3 (see COMPARISON.md, section 9). What is left on purpose:
+
+- Lists from the API are numbered from 1 and picked by position (index.js numbers lead sources from 0 and picks pumps by option number).
+- Provider search shows every match six at a time, where index.js shows the first 10.
+- Wrong answers are asked again with no limit, where index.js ends the session after some mistakes.
+- Location answers can be up to 160 characters (index.js: 80).
 - The agent is filled in by the simulator. In index.js `check-agent` verifies them first.
 
 ## Tests and builds
 
 ```bash
-cd api && npm test && npm run build     # 33 unit tests on validators, engine and the template
-cd web && npm run build
+cd api && npm test && npm run build     # validators, engine, flow check, the template, CORS
+cd web && npm test && npm run build     # canvas editing: reorder, insert, move, copy, tidy
 ```
 
 ## Before this goes near production

@@ -23,9 +23,11 @@ export type ValidatorKind =
   | 'measurement'
   | 'integer'
   | 'dateFuture'
-  | 'dateOfBirth';
+  | 'dateOfBirth'
+  | 'pattern';
 
-export type MenuOption = { id: string; label: string; value?: string };
+/** In a menu built from a list, an option with a `key` is an extra choice typed with that number (e.g. 99). */
+export type MenuOption = { id: string; label: string; value?: string; key?: string };
 
 export type NodeData = {
   label?: string;
@@ -42,6 +44,7 @@ export type NodeData = {
   min?: number;
   max?: number;
   minAge?: number;
+  pattern?: string;
   method?: 'GET' | 'POST';
   path?: string;
   body?: string;

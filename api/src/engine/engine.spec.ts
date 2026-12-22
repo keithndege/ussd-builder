@@ -291,3 +291,160 @@ describe('TDH request body', () => {
     expect(body).toMatchObject({ depth: 0, tankHeight: 0, farmSize: null });
   });
 });
+
+// ---------- Stage 3: the journey matches the old app where we chose to ----------
+
+describe('existing journey: decisions from Stage 3', () => {
+  const graph = buildExistingJourney();
+
+  /** A backend that knows the paths of the journey. `over` replaces single answers. */
+  function backend(over: Record<string, ApiCallResult> = {}): EngineIO {
+    return fakeIo((node) => {
+      const path = node.data.path ?? '';
+      for (const [prefix, result] of Object.entries(over)) if (path.startsWith(prefix)) return result;
+      if (path.startsWith('/api/v1/ussd/check-lead')) return { outcome: 'notFound' };
+      if (path.startsWith('/api/v1/ussd/leadsources')) return ok([{ id: 1, name: 'Radio' }, { id: 2, name: 'Stockist' }]);
+      if (path.startsWith('/api/v1/ussd/agent-providers'))
+        return ok([{ tkey: 'S1', answer: 'Green Valley' }, { tkey: 'S2', answer: 'Rift Agro' }]);
+      if (path === '/api/v1/ussd/lead') return ok({ coreLead: { leadId: 'L-9', firstName: 'Jane' } });
+      return ok({});
+    });
+  }
+
+  /** Starts the flow already standing on a given step, with a known lead. */
+  async function at(nodeId: string, io: EngineIO, vars: Record<string, unknown> = {}) {
+    const r = await startFlow(graph, { agentName: 'Amina', agentId: '7', lead: { leadId: 'L-1' }, ...vars }, io);
+    r.state.nodeId = nodeId;
+    return r.state;
+  }
+
+  const toSource = ['1', '0712345678', '1', 'Jane', 'Wanjiru', 'Kitale'];
+
+  it('retries: keeps asking after several wrong phone numbers', async () => {
+    const { result } = await run(graph, backend(), ['1', '123', '456', '789']);
+    expect(result.response).toBe('CON Invalid phone number. Start with 07 or 01:');
+    expect(result.state.ended).toBe(false);
+  });
+
+  it('provider search: needs 2 letters, says when nothing matches, and 99 searches again', async () => {
+    const { screens } = await run(graph, backend(), [...toSource, '2', 'g', 'zz', 'rift', '99', 'green', '1']);
+    expect(screens[7]).toContain('Search Provider:');
+    expect(screens[8]).toBe('CON Enter at least 2 characters.\nSearch Provider:\nEnter any part of the provider name:');
+    expect(screens[9]).toBe('CON No matching provider found.\nSearch Provider:\nEnter any part of the provider name:');
+    expect(screens[10]).toContain('1. Rift Agro');
+    expect(screens[10]).toContain('99. Search again');
+    expect(screens[11]).toContain('Search Provider:');
+    expect(screens[13]).toContain('Provider: Green Valley');
+  });
+
+  it('confirm screen: old layout, and no Provider line without a provider', async () => {
+    const { result } = await run(graph, backend(), [...toSource, '1']);
+    expect(result.response).toBe(
+      'CON Confirm Customer Details:\nPhone: 254712345678\nFirst Name: Jane\nLast Name: Wanjiru\nLocation: Kitale\nLead Source: Radio\n\n1. Confirm\n2. Cancel',
+    );
+  });
+
+  it('location: accepts up to 160 characters', async () => {
+    const { result } = await run(graph, backend(), ['1', '0712345678', '1', 'Jane', 'Wanjiru', 'K'.repeat(160)]);
+    expect(result.response).toContain('Enter lead source');
+  });
+
+  it('status check: option 1 names the next stage', async () => {
+    const labels: Array<[number, string]> = [
+      [2, '1. Perform KYC'],
+      [3, '1. Add TDH'],
+      [4, '1. Add Next of Kin Details'],
+      [5, '1. Continue to CDS'],
+      [6, '1. Proceed to conversion'],
+      [7, '1. Back to main menu'],
+    ];
+    for (const [order, label] of labels) {
+      const io = backend({
+        '/api/v1/ussd/check-lead': ok({ coreLead: { leadId: 'L-1', firstName: 'Jane', lastName: 'W' } }),
+        '/api/v1/ussd/lead/': ok({ currentStage: { order, key: `S${order}` } }),
+      });
+      const { result } = await run(graph, io, ['2', '0712345678']);
+      expect(result.response).toContain(`Lead's next stage is S${order}\n${label}\n2. Back to main menu`);
+    }
+  });
+
+  it('status check: a completed lead (stage 7) goes back to the main menu', async () => {
+    const io = backend({
+      '/api/v1/ussd/check-lead': ok({ coreLead: { leadId: 'L-1', firstName: 'Jane' } }),
+      '/api/v1/ussd/lead/': ok({ currentStage: { order: 7, key: 'DONE' } }),
+    });
+    const { result } = await run(graph, io, ['2', '0712345678', '1']);
+    expect(result.response).toContain('Hello, Amina!');
+  });
+
+  it('main menu: cancelling a confirm screen and "Return to main menu" after a failed save both go home', async () => {
+    const io = backend({ '/api/v1/ussd/kyc': { outcome: 'error', message: 'boom' } });
+    let r = await stepFlow(graph, await at('kyc-confirm', io), '2', io);
+    expect(r.response).toContain('Hello, Amina!');
+
+    r = await stepFlow(graph, await at('kyc-confirm', io), '1', io);
+    expect(r.response).toBe('CON KYC details could not be saved.\n1. Retry\n2. Return to main menu');
+    r = await stepFlow(graph, r.state, '2', io);
+    expect(r.response).toContain('Hello, Amina!');
+  });
+
+  it('pump menu: prices with commas, and 0 returns to the main menu', async () => {
+    const io = backend({
+      '/api/v1/ussd/tdh/calculate': ok({
+        calculationId: 5,
+        tdh: 40,
+        options: [{ option: 1, name: 'SunPump 600', priceKes: 45000 }],
+      }),
+    });
+    const state = await at('tdh-farm', io);
+    let r = await stepFlow(graph, state, '2', io);
+    expect(r.response).toContain('1. SunPump 600 - KES 45,000');
+    expect(r.response).toContain('0. Return to main menu');
+    r = await stepFlow(graph, r.state, '0', io);
+    expect(r.response).toContain('Hello, Amina!');
+  });
+
+  it("TDH failure: shows the backend's own reason, or the fixed message when there is none", async () => {
+    const withReason = backend({ '/api/v1/ussd/tdh/calculate': { outcome: 'error', message: 'Depth is out of range' } });
+    let r = await stepFlow(graph, await at('tdh-farm', withReason), '2', withReason);
+    expect(r.response).toBe('END Depth is out of range');
+
+    const noReason = backend({ '/api/v1/ussd/tdh/calculate': { outcome: 'error' } });
+    r = await stepFlow(graph, await at('tdh-farm', noReason), '2', noReason);
+    expect(r.response).toBe('END Failed to calculate TDH. Please try again.');
+  });
+});
+
+describe('engine features used by the template', () => {
+  it('formats numbers with thousands separators', () => {
+    expect(interpolate('{{p:comma}}', { p: 45000 })).toBe('45,000');
+    expect(interpolate('{{p:comma}}', { p: '1234567.5' })).toBe('1,234,567.5');
+    expect(interpolate('{{p:comma}}', { p: 'n/a' })).toBe('n/a');
+  });
+
+  it('checks answers against a pattern, with its own message', async () => {
+    const { validateInput } = await import('./validators.js');
+    const data = { pattern: '^[A-Z]{3}$', errorMessage: 'Three capitals please:' };
+    expect(validateInput('pattern', 'ABC', data)).toEqual({ valid: true, value: 'ABC' });
+    expect(validateInput('pattern', 'abc', data)).toEqual({ valid: false, error: 'Three capitals please:' });
+    expect(validateInput('pattern', 'x', { pattern: '(' }).valid).toBe(false);
+  });
+
+  it('flow check refuses a broken pattern and extra choices that clash with list numbers', () => {
+    const issues = validateGraph({
+      nodes: [
+        { id: 's', type: 'start', position: { x: 0, y: 0 }, data: {} },
+        { id: 'q', type: 'input', position: { x: 0, y: 0 }, data: { message: 'Q', saveAs: 'q', validator: 'pattern', pattern: '(' } },
+        {
+          id: 'm',
+          type: 'menu',
+          position: { x: 0, y: 0 },
+          data: { message: 'Pick', saveAs: 'p', listVar: 'items', labelField: 'name', options: [{ id: 'x', label: 'X', key: '98' }] },
+        },
+      ],
+      edges: [],
+    });
+    expect(issues.errors.find((e) => e.message.includes('pattern'))?.nodeId).toBe('q');
+    expect(issues.errors.find((e) => e.message.includes('extra choice'))?.nodeId).toBe('m');
+  });
+});
