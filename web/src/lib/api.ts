@@ -4,7 +4,9 @@ import type {
   FlowGraph,
   FlowSummary,
   GraphIssues,
+  RuntimeStats,
   ServerConfig,
+  ServiceCodeLink,
   SimStep,
   TemplateInfo,
   VersionDetail,
@@ -79,6 +81,13 @@ export const api = {
     request<FlowDetail>(`/sandbox/flows/${id}/promote`, { method: 'POST', body }),
   rollback: (id: string, body: { version: number; confirmName: string }) =>
     request<FlowDetail>(`/live/flows/${id}/rollback`, { method: 'POST', body }),
+
+  serviceCodes: () => request<ServiceCodeLink[]>('/live/service-codes'),
+  setServiceCode: (body: { serviceCode: string; flowId: string; confirmName: string }) =>
+    request<ServiceCodeLink[]>('/live/service-codes', { method: 'PUT', body }),
+  removeServiceCode: (serviceCode: string) =>
+    request<ServiceCodeLink[]>('/live/service-codes/remove', { method: 'POST', body: { serviceCode } }),
+  runtimeStats: () => request<RuntimeStats>('/runtime/stats'),
 
   simStart: (body: { flowId: string; graph: FlowGraph; mode: 'mock' | 'test-api' }) =>
     request<SimStep>('/simulator/start', { method: 'POST', body }),

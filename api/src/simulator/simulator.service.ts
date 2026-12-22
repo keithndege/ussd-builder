@@ -3,7 +3,7 @@ import { ConfigService } from '@nestjs/config';
 import { randomUUID } from 'crypto';
 import { AgentApiService } from './agent-api.service.js';
 import { ApiCallResult, EngineIO, EngineState, startFlow, stepFlow, StepResult } from '../engine/engine.js';
-import { interpolateJson, interpolatePath } from '../engine/template.js';
+import { backendIo } from '../runtime/backend-client.js';
 import { FlowGraph, FlowNode } from '../engine/types.js';
 import { validateGraph } from '../engine/graph.js';
 
@@ -17,12 +17,6 @@ interface Session {
 }
 
 const SESSION_TTL_MS = 10 * 60 * 1000;
-
-/** Removes top-level fields that are null (an optional answer the agent skipped). */
-function dropNullFields(value: unknown): unknown {
-  if (value === null || typeof value !== 'object' || Array.isArray(value)) return value;
-  return Object.fromEntries(Object.entries(value).filter(([, v]) => v !== null));
-}
 
 @Injectable()
 export class SimulatorService {
@@ -109,24 +103,8 @@ export class SimulatorService {
   }
 
   private makeIo(mode: SimulatorMode): EngineIO {
-    return {
-      callApi: async (node: FlowNode, vars): Promise<ApiCallResult> => {
-        const d = node.data;
-        if (mode === 'mock') return this.mockCall(node);
-
-        let body: unknown;
-        if (d.body) {
-          try {
-            body = dropNullFields(JSON.parse(interpolateJson(d.body, vars)));
-          } catch {
-            return { outcome: 'error', message: 'The request body is not valid JSON.' };
-          }
-        }
-        return this.agentApi.call(d.method ?? 'GET', interpolatePath(d.path ?? '', vars), body, {
-          omitEncryptedHeader: d.omitEncryptedHeader,
-        });
-      },
-    };
+    if (mode === 'mock') return { callApi: async (node: FlowNode) => this.mockCall(node) };
+    return backendIo((method, path, body, options) => this.agentApi.call(method, path, body, options));
   }
 
   private mockCall(node: FlowNode): ApiCallResult {

@@ -5,6 +5,7 @@ import { useParams, useRouter } from 'next/navigation';
 import { useEffect, useState } from 'react';
 import { Dialog } from '@/components/Dialog';
 import { Header } from '@/components/Header';
+import { ServiceCodesPanel } from '@/components/ServiceCodesPanel';
 import { api } from '@/lib/api';
 import type { Environment, FlowSummary, TemplateInfo } from '@/lib/types';
 
@@ -133,6 +134,8 @@ export default function EnvDashboard() {
             ))}
           </div>
         )}
+
+        {env === 'live' && flows && <ServiceCodesPanel flows={flows} />}
       </main>
 
       {creating && (

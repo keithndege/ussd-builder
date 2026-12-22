@@ -117,6 +117,25 @@ export type ServerConfig = {
   testApiConfigured: boolean;
 };
 
+/** A USSD code and the Live flow that answers it. */
+export type ServiceCodeLink = {
+  serviceCode: string;
+  flowId: string;
+  flowName: string | null;
+  currentVersion: number | null;
+  updatedAt: string;
+};
+
+/** How the Africa's Talking runtime is set up, and how fast it has been answering. */
+export type RuntimeStats = {
+  callbackEnabled: boolean;
+  backend: 'test' | 'production';
+  requests: number;
+  averageMs: number;
+  p95Ms: number;
+  slowestMs: number;
+};
+
 export type TemplateInfo = { key: string; name: string; description: string; notes: string[] };
 
 export type SimStep = {

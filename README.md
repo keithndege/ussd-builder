@@ -8,7 +8,7 @@ Design USSD flows by dragging steps onto a canvas, test them in a phone simulato
 
 ## What it is, and what it is not (yet)
 
-It is a builder and a tester. Flows saved here are **not yet connected to Africa's Talking**. Your production USSD still runs on `index.js`, which this project never touches. "Live" means "promoted and frozen", ready for a future step where the API runs live flows for real callers.
+It is a builder, a tester and a USSD runtime. Flows are designed and tested in Sandbox, promoted to Live, and a Live flow linked to a USSD code answers real Africa's Talking calls (see "Answering real calls" below). Until you point the Africa's Talking callback here, your current USSD service is untouched.
 
 The builder has **no login yet**. Run it on your own computer or a private network only.
 
@@ -59,6 +59,28 @@ Promote and roll back ask you to type the flow name. The server enforces every r
 - It only runs when the API has `USSD_ENV=test`. In `production` mode it answers 403.
 - The step being run glows green on the canvas.
 
+## Answering real calls (Africa's Talking)
+
+1. In `api/.env` set `USSD_CALLBACK_SECRET` to a long random value (`openssl rand -hex 32`).
+2. On the **Live** page, under **USSD codes**, link a code such as `*384*123#` to a Live flow.
+3. In Africa's Talking, set the callback URL to `https://<your server>/api/ussd/callback/<the secret>`.
+
+How it behaves:
+
+- Every new session first checks the agent with `check-agent`. Unknown numbers and backend problems get the same messages as index.js.
+- The runtime uses `AGENT_TEST_URL` when `USSD_ENV=test` and `AGENT_PROD_URL` only when `USSD_ENV=production`. The simulator only ever uses the test URL.
+- Sessions are kept in PostgreSQL, so a restart mid-session is fine. Typed answers are deleted as soon as a session ends, and every session row is deleted 10 minutes after its last request.
+- A repeated request gets the same reply without calling the backend again, so nothing is saved twice.
+- A session keeps the Live version it started on, even if a new version is promoted meanwhile.
+- The log shows how long each reply took. Phone numbers, answers and bodies are never logged. The Live page shows average and slowest reply times.
+
+Try it locally (with `USSD_ENV=test`, so only the test backend is called):
+
+```bash
+curl -X POST http://localhost:4000/api/ussd/callback/$USSD_CALLBACK_SECRET \
+  -d sessionId=test-1 -d phoneNumber=%2B2547XXXXXXXX -d 'serviceCode=*384*123%23' -d text=
+```
+
 ## Step types
 
 | Step | Use it for |
@@ -96,7 +118,6 @@ cd web && npm test && npm run build     # canvas editing: reorder, insert, move,
 
 - Add login and roles (anyone may edit Sandbox, only admins may promote).
 - Replace `synchronize` with database migrations (it creates tables automatically, which is fine for learning).
-- Build the runtime that answers Africa's Talking callbacks from Live flows.
 - Run the API behind HTTPS and keep `.env` out of Git.
 
 ## Layout
@@ -105,6 +126,7 @@ cd web && npm test && npm run build     # canvas editing: reorder, insert, move,
 api/src/engine      flow walker, validators, templating, graph checks
 api/src/flows       entities, Sandbox/Live rules, promote, rollback
 api/src/simulator   sessions, mock and test-API calls
+api/src/runtime     Africa's Talking callback, agent check, sessions in PostgreSQL, USSD codes
 api/src/templates   your existing journey as a flow
 web/src/app         dashboard, flow editor, template viewer
 web/src/components  canvas, palette, inspector, simulator, versions

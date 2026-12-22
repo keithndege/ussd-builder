@@ -5,6 +5,9 @@ import { AppController } from './app.controller.js';
 import { FlowEntity, FlowVersionEntity } from './flows/flow.entities.js';
 import { FlowsController } from './flows/flows.controller.js';
 import { FlowsService } from './flows/flows.service.js';
+import { RuntimeController } from './runtime/runtime.controller.js';
+import { ServiceCodeEntity, UssdSessionEntity } from './runtime/runtime.entities.js';
+import { RuntimeService } from './runtime/runtime.service.js';
 import { AgentApiService } from './simulator/agent-api.service.js';
 import { SimulatorController } from './simulator/simulator.controller.js';
 import { SimulatorService } from './simulator/simulator.service.js';
@@ -21,14 +24,14 @@ import { SimulatorService } from './simulator/simulator.service.js';
         username: config.getOrThrow<string>('DB_USER'),
         password: config.getOrThrow<string>('DB_PASSWORD'),
         database: config.getOrThrow<string>('DB_NAME'),
-        entities: [FlowEntity, FlowVersionEntity],
+        entities: [FlowEntity, FlowVersionEntity, ServiceCodeEntity, UssdSessionEntity],
         // Creates tables automatically. Fine for local learning; use migrations before production.
         synchronize: config.get('USSD_ENV') !== 'production',
       }),
     }),
-    TypeOrmModule.forFeature([FlowEntity, FlowVersionEntity]),
+    TypeOrmModule.forFeature([FlowEntity, FlowVersionEntity, ServiceCodeEntity, UssdSessionEntity]),
   ],
-  controllers: [AppController, FlowsController, SimulatorController],
-  providers: [FlowsService, SimulatorService, AgentApiService],
+  controllers: [AppController, FlowsController, SimulatorController, RuntimeController],
+  providers: [FlowsService, SimulatorService, AgentApiService, RuntimeService],
 })
 export class AppModule {}

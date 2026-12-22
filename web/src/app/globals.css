@@ -1135,3 +1135,42 @@ textarea {
 .option-row-key {
   grid-template-columns: 64px 1fr auto;
 }
+
+/* ---------- Live page: USSD codes ---------- */
+.codes-panel {
+  margin-top: 36px;
+}
+.codes-panel h2 {
+  margin-bottom: 4px;
+}
+.runtime-status {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin: 12px 0 16px;
+}
+.code-row {
+  display: grid;
+  grid-template-columns: 160px 1fr auto;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 16px;
+  border-bottom: 1px solid var(--line);
+}
+.code-row:last-child {
+  border-bottom: 0;
+}
+.code-row .code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+.code-form {
+  display: grid;
+  grid-template-columns: 200px 1fr auto;
+  align-items: end;
+  gap: 12px;
+  margin-top: 16px;
+}
+.code-form .field {
+  margin: 0;
+}
