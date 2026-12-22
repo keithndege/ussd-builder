@@ -39,12 +39,14 @@ export type NodeData = {
   labelTemplate?: string;
   filterBy?: string;
   saveAs?: string;
+  allowBack?: boolean;
   validator?: ValidatorKind;
   errorMessage?: string;
   min?: number;
   max?: number;
   minAge?: number;
   pattern?: string;
+  connection?: string;
   method?: 'GET' | 'POST';
   path?: string;
   body?: string;
@@ -111,10 +113,14 @@ export type GraphIssue = { message: string; nodeId?: string };
 
 export type GraphIssues = { errors: GraphIssue[]; warnings: GraphIssue[] };
 
+/** An API connection's name and whether it is set up. Addresses and keys never reach the browser. */
+export type ConnectionInfo = { name: string; test: boolean; production: boolean };
+
 export type ServerConfig = {
   ussdEnv: 'test' | 'production';
   simulatorEnabled: boolean;
   testApiConfigured: boolean;
+  connections?: ConnectionInfo[];
 };
 
 /** A USSD code and the Live flow that answers it. */

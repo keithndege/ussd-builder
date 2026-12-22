@@ -33,7 +33,7 @@ import {
   type Direction,
   type InsertResult,
 } from '@/lib/graphOps';
-import type { FlowGraph, FlowNode, NodeData, NodeType } from '@/lib/types';
+import type { ConnectionInfo, FlowGraph, FlowNode, NodeData, NodeType } from '@/lib/types';
 
 const nodeTypes = {
   start: FlowNodeCard,
@@ -75,6 +75,8 @@ type Props = {
   onDirty?: () => void;
   onHistoryChange?: (state: HistoryState) => void;
   onNotice?: (text: string, isError?: boolean) => void;
+  /** API connection names, for the API step settings. */
+  connections?: ConnectionInfo[];
 };
 
 /** The same graph, written the way the canvas writes it, so two copies compare as equal text. */
@@ -109,7 +111,7 @@ function midpoint(graph: FlowGraph, edgeId: string): { x: number; y: number } {
 }
 
 export const FlowWorkspace = forwardRef<WorkspaceHandle, Props>(function FlowWorkspace(
-  { initialGraph, readOnly, activeNodeId, onDirty, onHistoryChange, onNotice },
+  { initialGraph, readOnly, activeNodeId, onDirty, onHistoryChange, onNotice, connections },
   ref,
 ) {
   const initial = useMemo(() => graphToFlow(initialGraph, readOnly), [initialGraph, readOnly]);
@@ -650,6 +652,7 @@ export const FlowWorkspace = forwardRef<WorkspaceHandle, Props>(function FlowWor
         onMoveOption={onMoveOption}
         onDuplicate={duplicate}
         onMoveStep={(id) => startMove(id)}
+        connections={connections}
       />
 
       {exitChoice && choiceNode && (

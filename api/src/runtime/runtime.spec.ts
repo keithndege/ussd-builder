@@ -15,6 +15,18 @@ class MemoryStore implements SessionStore {
     else this.rows.delete(id);
     return result;
   }
+  async findDropped(phoneKey: string, flowId: string, since: Date, except: string) {
+    const open = [...this.rows.values()]
+      .filter((r) => r.phoneKey === phoneKey && r.flowId === flowId && !r.ended && r.state && r.lastText !== '' && !r.resumeFrom)
+      .filter((r) => r.sessionId !== except && r.updatedAt > since)
+      .sort((a, b) => b.updatedAt.getTime() - a.updatedAt.getTime());
+    return open[0] ? structuredClone(open[0]) : null;
+  }
+  async take(id: string) {
+    const row = this.rows.get(id) ?? null;
+    this.rows.delete(id);
+    return row;
+  }
 }
 
 const CODE = '*384*123#';
@@ -41,6 +53,7 @@ function setup(over: Partial<RuntimeDeps> = {}) {
     flowForCode: async (code) => (code === CODE ? { flowId: 'flow-1', version: 3, graph } : null),
     flowVersion: async (id, v) => versions.get(`${id}:${v}`) ?? null,
     checkAgent: async () => verified,
+    phoneKey: (phone) => `key:${phone}`,
     io: () => backend,
     now: () => clock,
     ...over,
@@ -146,5 +159,57 @@ describe('USSD runtime', () => {
     await runtime.handle(req(''));
     await runtime.handle(req('1'));
     expect((await runtime.handle(req('2*0712345678'))).text).toBe(`END ${RUNTIME_MESSAGES.outOfStep}`);
+  });
+});
+
+describe('resuming a dropped session', () => {
+  /** Two sessions from the same agent: the first drops after a few answers. */
+  async function dropAfterName() {
+    const env = setup();
+    for (const text of ['', '1', '1*0712345678', '1*0712345678*1', '1*0712345678*1*Jane']) {
+      await env.runtime.handle(req(text, 'first'));
+    }
+    return env;
+  }
+
+  it('offers to continue when the same agent dials again within 10 minutes', async () => {
+    const env = await dropAfterName();
+    expect((await env.runtime.handle(req('', 'second'))).text).toBe(`CON ${RUNTIME_MESSAGES.resumeOffer}`);
+  });
+
+  it('1 continues on the screen it stopped at, with the earlier answers', async () => {
+    const env = await dropAfterName();
+    await env.runtime.handle(req('', 'second'));
+    const resumed = await env.runtime.handle(req('1', 'second'));
+    expect(resumed.text).toBe("CON Enter customer's Last Name:");
+    expect(resumed.resumedFrom).toBe('first');
+    expect(env.store.rows.has('first')).toBe(false);
+    // The next answers follow on from "1".
+    expect((await env.runtime.handle(req('1*Wanjiru', 'second'))).text).toBe("CON Enter customer's Location:");
+    expect(env.store.rows.get('second')!.state!.vars.firstName).toBe('Jane');
+  });
+
+  it('2 starts again from the main menu and forgets the dropped session', async () => {
+    const env = await dropAfterName();
+    await env.runtime.handle(req('', 'second'));
+    expect((await env.runtime.handle(req('2', 'second'))).text).toContain('Hello, Amina!');
+    expect(env.store.rows.has('first')).toBe(false);
+    expect((await env.runtime.handle(req('2*1', 'second'))).text).toContain('Enter client phone number');
+  });
+
+  it('asks again on any other answer', async () => {
+    const env = await dropAfterName();
+    await env.runtime.handle(req('', 'second'));
+    expect((await env.runtime.handle(req('5', 'second'))).text).toBe(`CON Invalid selection.\n${RUNTIME_MESSAGES.resumeOffer}`);
+  });
+
+  it('does not offer after 10 minutes, or when nothing had been answered', async () => {
+    const late = await dropAfterName();
+    late.advance(SESSION_TTL_MS + 1000);
+    expect((await late.runtime.handle(req('', 'second'))).text).toContain('Hello, Amina!');
+
+    const fresh = setup();
+    await fresh.runtime.handle(req('', 'first'));
+    expect((await fresh.runtime.handle(req('', 'second'))).text).toContain('Hello, Amina!');
   });
 });

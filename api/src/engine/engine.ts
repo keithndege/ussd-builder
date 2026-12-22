@@ -14,6 +14,8 @@ export interface EngineState {
   ended: boolean;
   /** Current page of a dynamic menu. */
   page: number;
+  /** Screens the agent has left, newest last, so "0. Back" can return to them. */
+  history?: string[];
 }
 
 export interface ApiCallResult {
@@ -39,6 +41,9 @@ export interface StepResult {
 }
 
 const MAX_HOPS = 60;
+/** How many screens "0. Back" can remember. */
+const HISTORY_LIMIT = 20;
+export const BACK_KEY = '0';
 export { PAGE_SIZE };
 
 interface ListItem {
@@ -68,7 +73,16 @@ function getListItems(node: FlowNode, vars: Vars): ListItem[] {
   return items;
 }
 
+/** "0. Back" is shown when the step offers it and there is a screen to go back to. */
+function backLine(node: FlowNode, state: EngineState): string {
+  return node.data.allowBack && (state.history?.length ?? 0) > 0 ? `\n${BACK_KEY}. Back` : '';
+}
+
 function renderPrompt(node: FlowNode, state: EngineState, prefix = ''): string {
+  return renderScreen(node, state, prefix) + backLine(node, state);
+}
+
+function renderScreen(node: FlowNode, state: EngineState, prefix: string): string {
   const d = node.data;
   const text = interpolate(d.message ?? '', state.vars);
 
@@ -214,6 +228,13 @@ async function advance(
   return endResult('This flow ended without a closing message.', state, trace);
 }
 
+/** Shows the screen a saved session is waiting on, again. Used to resume a dropped session. */
+export function showCurrent(graph: FlowGraph, state: EngineState): StepResult {
+  const node = graph.nodes.find((n) => n.id === state.nodeId);
+  if (!node || state.ended) return endResult('This session cannot be resumed.', { ...state }, []);
+  return { response: renderPrompt(node, state), state, trace: [{ nodeId: node.id }] };
+}
+
 export async function startFlow(
   graph: FlowGraph,
   initialVars: Vars,
@@ -236,6 +257,7 @@ export async function stepFlow(
     vars: { ...previous.vars },
     ended: previous.ended,
     page: previous.page,
+    history: [...(previous.history ?? [])],
   };
   const trace: TraceEntry[] = [];
 
@@ -252,6 +274,25 @@ export async function stepFlow(
     state,
     trace,
   });
+
+  // "0. Back": show the previous screen again, as it was asked.
+  if (d.allowBack && input === BACK_KEY && (state.history?.length ?? 0) > 0) {
+    const previousId = state.history!.pop()!;
+    const previousNode = graph.nodes.find((n) => n.id === previousId);
+    if (previousNode) {
+      state.nodeId = previousNode.id;
+      state.page = 0;
+      trace.push({ nodeId: node.id, note: 'back' });
+      trace.push({ nodeId: previousNode.id });
+      return { response: renderPrompt(previousNode, state), state, trace };
+    }
+  }
+
+  /** Remembers this screen before moving on, so the next one can go back to it. */
+  const leave = (next: string | null) => {
+    state.history = [...(state.history ?? []), node.id].slice(-HISTORY_LIMIT);
+    return advance(graph, next, state, io, trace);
+  };
 
   switch (node.type) {
     case 'menu': {
@@ -281,7 +322,7 @@ export async function stepFlow(
           state.vars[`${d.saveAs}Item`] = item.raw;
         }
         trace.push({ nodeId: node.id, note: item.label });
-        return advance(graph, nextNodeId(graph, node.id, 'next'), state, io, trace);
+        return leave(nextNodeId(graph, node.id, 'next'));
       }
 
       const options = d.options ?? [];
@@ -292,7 +333,7 @@ export async function stepFlow(
         state.vars[`${d.saveAs}Label`] = option.label;
       }
       trace.push({ nodeId: node.id, note: option.label });
-      return advance(graph, nextNodeId(graph, node.id, `opt:${option.id}`), state, io, trace);
+      return leave(nextNodeId(graph, node.id, `opt:${option.id}`));
     }
 
     case 'input': {
@@ -302,18 +343,18 @@ export async function stepFlow(
       }
       if (d.saveAs) state.vars[d.saveAs] = result.value;
       trace.push({ nodeId: node.id, note: 'valid' });
-      return advance(graph, nextNodeId(graph, node.id, 'next'), state, io, trace);
+      return leave(nextNodeId(graph, node.id, 'next'));
     }
 
     case 'confirm': {
       if (input !== '1' && input !== '2') return retry('Invalid selection.\n');
       const handle = input === '1' ? 'confirm' : 'cancel';
       trace.push({ nodeId: node.id, note: handle });
-      return advance(graph, nextNodeId(graph, node.id, handle), state, io, trace);
+      return leave(nextNodeId(graph, node.id, handle));
     }
 
     case 'message': {
-      return advance(graph, nextNodeId(graph, node.id, 'next'), state, io, trace);
+      return leave(nextNodeId(graph, node.id, 'next'));
     }
 
     default:

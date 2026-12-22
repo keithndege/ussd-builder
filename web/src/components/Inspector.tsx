@@ -3,7 +3,7 @@
 import { Icon } from './Icon';
 import { API_OUTCOMES, KIND_LABELS, OUTCOME_LABELS, type RfNode } from '@/lib/graph';
 import type { Direction } from '@/lib/graphOps';
-import type { ApiOutcome, NodeData, ValidatorKind } from '@/lib/types';
+import type { ApiOutcome, ConnectionInfo, NodeData, ValidatorKind } from '@/lib/types';
 
 const VALIDATORS: Array<{ value: ValidatorKind; label: string }> = [
   { value: 'none', label: 'Any text' },
@@ -24,8 +24,10 @@ export function Inspector({
   onMoveOption,
   onDuplicate,
   onMoveStep,
+  connections = [],
 }: {
   node: RfNode | null;
+  connections?: ConnectionInfo[];
   readOnly: boolean;
   onChange: (id: string, patch: Partial<NodeData>) => void;
   onMoveOption: (nodeId: string, optionId: string, direction: Direction) => void;
@@ -358,8 +360,35 @@ export function Inspector({
 
         {(type === 'confirm' || type === 'message' || type === 'end') && message}
 
+        {(type === 'menu' || type === 'input' || type === 'confirm' || type === 'message') && (
+          <label className="check" style={{ marginBottom: 14 }}>
+            <input type="checkbox" checked={!!d.allowBack} onChange={(e) => set({ allowBack: e.target.checked })} />
+            Offer &ldquo;0. Back&rdquo; to the previous screen
+          </label>
+        )}
+
         {type === 'api' && (
           <>
+            <div className="field">
+              <label htmlFor={fid('connection')}>Connection</label>
+              <select
+                id={fid('connection')}
+                className="select"
+                value={d.connection || 'agent'}
+                onChange={(e) => set({ connection: e.target.value === 'agent' ? undefined : e.target.value })}
+              >
+                {[...new Set(['agent', ...connections.map((c) => c.name), d.connection || 'agent'])].map((name) => {
+                  const info = connections.find((c) => c.name === name);
+                  return (
+                    <option key={name} value={name}>
+                      {name}
+                      {info ? (info.test ? '' : ' (no test address yet)') : connections.length ? ' (not set up on this server)' : ''}
+                    </option>
+                  );
+                })}
+              </select>
+              <span className="hint">Which backend to call. Its addresses, key and timeout live in api/.env; only the name is stored here.</span>
+            </div>
             <div className="field">
               <span className="label">Method</span>
               <div className="radio-row">

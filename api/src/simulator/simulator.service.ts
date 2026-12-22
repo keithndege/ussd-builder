@@ -45,6 +45,10 @@ export class SimulatorService {
     return this.agentApi.isConfigured();
   }
 
+  get connections() {
+    return this.agentApi.connectionInfo();
+  }
+
   async start(
     graph: FlowGraph,
     mode: SimulatorMode,

@@ -46,4 +46,13 @@ export class UssdSessionEntity {
   @Index()
   @Column({ type: 'timestamptz' })
   updatedAt: Date;
+
+  /** Keyed hash of the agent's number, to offer "continue where you left off". Never the number. */
+  @Index()
+  @Column({ type: 'varchar', length: 64, default: '' })
+  phoneKey: string;
+
+  /** While asking "continue or start again": the dropped session it would continue. */
+  @Column({ type: 'varchar', length: 100, nullable: true })
+  resumeFrom: string | null;
 }

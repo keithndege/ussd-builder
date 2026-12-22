@@ -64,6 +64,10 @@ export interface NodeData {
   // menu + input
   saveAs?: string;
 
+  // menu, input, confirm, message
+  /** Offer "0. Back" to return to the previous screen. */
+  allowBack?: boolean;
+
   // input
   validator?: ValidatorKind;
   errorMessage?: string;
@@ -74,6 +78,8 @@ export interface NodeData {
   pattern?: string;
 
   // api
+  /** Which named API connection to call (from .env). Default "agent". */
+  connection?: string;
   method?: 'GET' | 'POST';
   path?: string;
   body?: string;

@@ -448,3 +448,52 @@ describe('engine features used by the template', () => {
     expect(issues.errors.find((e) => e.message.includes('extra choice'))?.nodeId).toBe('m');
   });
 });
+
+describe('"0. Back" to the previous screen', () => {
+  const graph: FlowGraph = {
+    nodes: [
+      { id: 's', type: 'start', position: { x: 0, y: 0 }, data: {} },
+      { id: 'name', type: 'input', position: { x: 0, y: 0 }, data: { message: 'Name?', saveAs: 'name', validator: 'name' } },
+      { id: 'town', type: 'input', position: { x: 0, y: 0 }, data: { message: 'Town?', saveAs: 'town', allowBack: true } },
+      { id: 'ok', type: 'confirm', position: { x: 0, y: 0 }, data: { message: '{{name}} in {{town}}?', allowBack: true } },
+      { id: 'e', type: 'end', position: { x: 0, y: 0 }, data: { message: 'Saved {{name}}' } },
+    ],
+    edges: [
+      { id: '1', source: 's', target: 'name', sourceHandle: 'next' },
+      { id: '2', source: 'name', target: 'town', sourceHandle: 'next' },
+      { id: '3', source: 'town', target: 'ok', sourceHandle: 'next' },
+      { id: '4', source: 'ok', target: 'e', sourceHandle: 'confirm' },
+      { id: '5', source: 'ok', target: 'name', sourceHandle: 'cancel' },
+    ],
+  };
+  const io = fakeIo(() => ok({}));
+
+  it('shows 0. Back only where it is switched on, and goes back one screen at a time', async () => {
+    const { screens, result } = await run(graph, io, ['Jane', 'Kitale', '0', '0']);
+    expect(screens[0]).toBe('CON Name?');
+    expect(screens[1]).toBe('CON Town?\n0. Back');
+    expect(screens[2]).toBe('CON Jane in Kitale?\n\n1. Confirm\n2. Cancel\n0. Back');
+    expect(screens[3]).toBe('CON Town?\n0. Back');
+    expect(screens[4]).toBe('CON Name?'); // "name" has no Back, so 0 was read as going back from "town"
+    expect(result.state.nodeId).toBe('name');
+  });
+
+  it('lets the agent change an earlier answer after going back', async () => {
+    const { result } = await run(graph, io, ['Jane', 'Kitale', '0', 'Eldoret', '1']);
+    expect(result.response).toBe('END Saved Jane');
+    expect(result.state.vars.town).toBe('Eldoret');
+  });
+
+  it('flow check: warns when 0 is also a valid answer, refuses when 0 is an extra choice', () => {
+    const issues = validateGraph({
+      nodes: [
+        { id: 's', type: 'start', position: { x: 0, y: 0 }, data: {} },
+        { id: 'f', type: 'input', position: { x: 0, y: 0 }, data: { message: 'Farm?', saveAs: 'f', validator: 'measurement', min: 0, allowBack: true } },
+        { id: 'p', type: 'menu', position: { x: 0, y: 0 }, data: { message: 'Pump', saveAs: 'p', listVar: 'x', labelField: 'n', allowBack: true, options: [{ id: 'h', label: 'Home', key: '0' }] } },
+      ],
+      edges: [],
+    });
+    expect(issues.warnings.find((w) => w.message.includes('typing 0 goes back'))?.nodeId).toBe('f');
+    expect(issues.errors.find((e) => e.message.includes('offers "0. Back"'))?.nodeId).toBe('p');
+  });
+});

@@ -1,12 +1,13 @@
 import { BadRequestException, Injectable, Logger, NotFoundException, OnModuleDestroy } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { InjectRepository } from '@nestjs/typeorm';
-import { createHash, timingSafeEqual } from 'crypto';
-import { DataSource, LessThan, Repository } from 'typeorm';
+import { createHash, createHmac, timingSafeEqual } from 'crypto';
+import { DataSource, LessThan, MoreThan, Not, Repository } from 'typeorm';
 import { FlowEntity, FlowVersionEntity } from '../flows/flow.entities.js';
 import { FlowGraph } from '../engine/types.js';
 import { AGENT_MESSAGES, checkAgent } from './agent-check.js';
-import { BackendTarget, backendIo, callBackend } from './backend-client.js';
+import { backendIo, BackendTarget, callBackend, targetFor } from './backend-client.js';
+import { ApiConnection, DEFAULT_CONNECTION, loadConnections } from './connections.js';
 import { RUNTIME_MESSAGES, SESSION_TTL_MS, SessionRecord, SessionStore, UssdRequest, UssdRuntime } from './runtime.core.js';
 import { ServiceCodeEntity, UssdSessionEntity } from './runtime.entities.js';
 
@@ -34,6 +35,23 @@ class PgSessionStore implements SessionStore {
       return result;
     });
   }
+
+  async findDropped(phoneKey: string, flowId: string, since: Date, exceptSessionId: string) {
+    if (!phoneKey) return null;
+    const row = await this.dataSource.getRepository(UssdSessionEntity).findOne({
+      where: { phoneKey, flowId, ended: false, updatedAt: MoreThan(since), sessionId: Not(exceptSessionId) },
+      order: { updatedAt: 'DESC' },
+    });
+    // Only sessions where the agent had answered something, and that are not themselves asking to resume.
+    return row && row.state && row.lastText !== '' && !row.resumeFrom ? { ...row } : null;
+  }
+
+  async take(sessionId: string) {
+    const repo = this.dataSource.getRepository(UssdSessionEntity);
+    const row = await repo.findOne({ where: { sessionId } });
+    if (row) await repo.delete({ sessionId });
+    return row ? { ...row } : null;
+  }
 }
 
 @Injectable()
@@ -43,7 +61,8 @@ export class RuntimeService implements OnModuleDestroy {
   private readonly versionCache = new Map<string, FlowGraph>();
   private readonly timings: number[] = [];
   private readonly sweepTimer: NodeJS.Timeout;
-  private warnedNoBackend = false;
+  private readonly warned = new Set<string>();
+  private readonly connections: Map<string, ApiConnection>;
 
   constructor(
     private readonly config: ConfigService,
@@ -53,18 +72,20 @@ export class RuntimeService implements OnModuleDestroy {
     @InjectRepository(ServiceCodeEntity) private readonly codes: Repository<ServiceCodeEntity>,
     @InjectRepository(UssdSessionEntity) private readonly sessions: Repository<UssdSessionEntity>,
   ) {
+    this.connections = loadConnections((key) => config.get<string>(key));
     this.runtime = new UssdRuntime({
       store: new PgSessionStore(dataSource),
       flowForCode: (code) => this.flowForCode(code),
       flowVersion: (flowId, version) => this.flowVersion(flowId, version),
+      phoneKey: (phone254) => this.phoneKey(phone254),
       checkAgent: async (phone) => {
-        const target = this.backendTarget();
+        const target = this.backendTarget(DEFAULT_CONNECTION);
         return target ? checkAgent(target, phone, this.logger) : { kind: 'refused', message: AGENT_MESSAGES.unavailable };
       },
       io: () =>
         backendIo(async (method, path, body, options) => {
-          const target = this.backendTarget();
-          if (!target) return { outcome: 'error', message: 'The backend is not configured.' };
+          const target = this.backendTarget(options.connection ?? DEFAULT_CONNECTION);
+          if (!target) return { outcome: 'error', message: 'This service is not set up on the server.' };
           return callBackend(target, method, path, body, options, this.logger);
         }),
     });
@@ -74,6 +95,12 @@ export class RuntimeService implements OnModuleDestroy {
 
   onModuleDestroy() {
     clearInterval(this.sweepTimer);
+  }
+
+  /** A keyed hash of the agent's number. Without the secret it cannot be turned back into the number. */
+  private phoneKey(phone254: string): string {
+    const key = this.config.get<string>('USSD_CALLBACK_SECRET') || 'ussd-builder-local';
+    return createHmac('sha256', key).update(phone254).digest('hex');
   }
 
   /** True when USSD_CALLBACK_SECRET is set and long enough. */
@@ -89,19 +116,17 @@ export class RuntimeService implements OnModuleDestroy {
   }
 
   /**
-   * The backend the runtime talks to: the TEST address when USSD_ENV=test, the PRODUCTION
-   * address only when USSD_ENV=production. (The simulator never uses this; it is test-only.)
+   * Where the runtime sends a connection's calls: its TEST address when USSD_ENV=test, its
+   * PRODUCTION address only when USSD_ENV=production. (The simulator never uses this; it is test-only.)
    */
-  private backendTarget(): BackendTarget | null {
-    const production = this.config.get('USSD_ENV') === 'production';
-    const baseUrl = this.config.get<string>(production ? 'AGENT_PROD_URL' : 'AGENT_TEST_URL');
-    const apiKey = this.config.get<string>('AGENT_API_KEY');
-    if (baseUrl && apiKey) return { baseUrl, apiKey };
-    if (!this.warnedNoBackend) {
-      this.warnedNoBackend = true;
-      this.logger.error(`No backend for the runtime: set ${production ? 'AGENT_PROD_URL' : 'AGENT_TEST_URL'} and AGENT_API_KEY.`);
+  private backendTarget(name: string): BackendTarget | null {
+    const side = this.config.get('USSD_ENV') === 'production' ? 'production' : 'test';
+    const target = targetFor(this.connections.get(name), side);
+    if (!target && !this.warned.has(name)) {
+      this.warned.add(name);
+      this.logger.error(`The "${name}" API connection has no ${side} address or key in .env.`);
     }
-    return null;
+    return target;
   }
 
   /** Answers one Africa's Talking request. Never throws: a failure becomes a polite END. */

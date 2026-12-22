@@ -59,6 +59,8 @@ Promote and roll back ask you to type the flow name. The server enforces every r
 - It only runs when the API has `USSD_ENV=test`. In `production` mode it answers 403.
 - The step being run glows green on the canvas.
 
+Screen steps can offer **0. Back** to the previous screen (a switch in their settings).
+
 ## Answering real calls (Africa's Talking)
 
 1. In `api/.env` set `USSD_CALLBACK_SECRET` to a long random value (`openssl rand -hex 32`).
@@ -72,6 +74,7 @@ How it behaves:
 - Sessions are kept in PostgreSQL, so a restart mid-session is fine. Typed answers are deleted as soon as a session ends, and every session row is deleted 10 minutes after its last request.
 - A repeated request gets the same reply without calling the backend again, so nothing is saved twice.
 - A session keeps the Live version it started on, even if a new version is promoted meanwhile.
+- If an agent's session drops and they dial the same code again within 10 minutes, they are asked "1. Continue where you left off / 2. Start again". The number is matched by a keyed hash, never stored as is.
 - The log shows how long each reply took. Phone numbers, answers and bodies are never logged. The Live page shows average and slowest reply times.
 
 Try it locally (with `USSD_ENV=test`, so only the test backend is called):
@@ -90,7 +93,7 @@ curl -X POST http://localhost:4000/api/ussd/callback/$USSD_CALLBACK_SECRET \
 | Confirm | 1 confirm, 2 cancel |
 | Message | Show text, then go on |
 | End | Close the session |
-| API call | GET or POST to your backend, with exits for Success, Not found, Already exists, System down and Error |
+| API call | GET or POST to a named connection (`agent` by default, more in `api/.env`), with exits for Success, Not found, Already exists, System down and Error. Only reads (GET) are retried |
 | Condition | Branch yes or no on a saved value |
 
 Saved answers are inserted with `{{name}}`. Reach into an API response with dots (`{{lead.leadId}}`). Use `{{price:comma}}` to show 45000 as 45,000. In JSON bodies use `{{count:number}}` for a number, `{{farmSize:optional}}` for a number that is left out when skipped, and `{{gender:upper}}` for upper case. After a lead API call, `{{lead.leadId}}` and `{{lead.leadName}}` always work, whichever shape the backend answers with.

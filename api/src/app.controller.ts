@@ -25,6 +25,8 @@ export class AppController {
       ussdEnv: this.config.get('USSD_ENV') ?? 'test',
       simulatorEnabled: this.simulator.isEnabled(),
       testApiConfigured: this.simulator.testApiConfigured,
+      /** Names of the API connections and whether each is set up. Never addresses or keys. */
+      connections: this.simulator.connections,
     };
   }
 

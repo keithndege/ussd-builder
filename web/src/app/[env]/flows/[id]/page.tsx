@@ -258,6 +258,7 @@ function Editor({ env, initialFlow, config }: { env: Environment; initialFlow: F
         onDirty={markDirty}
         onHistoryChange={setHistory}
         onNotice={say}
+        connections={config?.connections}
       />
 
       {drawer === 'test' && !readOnly && (

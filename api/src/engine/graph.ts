@@ -74,8 +74,11 @@ function nodeName(n: FlowNode): string {
   return `"${n.data?.label || n.type}"`;
 }
 
-/** Checks a graph. Errors block publishing; warnings are shown but allowed. */
-export function validateGraph(graph: FlowGraph): GraphIssues {
+/**
+ * Checks a graph. Errors block publishing; warnings are shown but allowed.
+ * `connections`, when given, are the API connection names this server knows.
+ */
+export function validateGraph(graph: FlowGraph, connections?: string[]): GraphIssues {
   const errors: GraphIssue[] = [];
   const warnings: GraphIssue[] = [];
   const error = (message: string, nodeId?: string) => errors.push(nodeId ? { message, nodeId } : { message });
@@ -131,6 +134,12 @@ export function validateGraph(graph: FlowGraph): GraphIssues {
         }
       }
     }
+    if (d.allowBack && d.listVar && listExtras(d).some((o) => o.key?.trim() === '0')) {
+      error(`Menu ${name} offers "0. Back" but also uses 0 for an extra choice. Pick one.`, n.id);
+    }
+    if (d.allowBack && n.type === 'input' && ((d.validator === 'measurement' && d.min === 0) || (d.validator === 'integer' && (d.min ?? 1) <= 0))) {
+      warn(`Input ${name} offers "0. Back", so typing 0 goes back and cannot be used as an answer.`, n.id);
+    }
     if (n.type === 'input') {
       if (!d.saveAs) error(`Input ${name} needs a variable name to save the answer.`, n.id);
       if (!d.message) error(`Input ${name} needs a prompt.`, n.id);
@@ -140,6 +149,9 @@ export function validateGraph(graph: FlowGraph): GraphIssues {
     }
     if (n.type === 'api') {
       if (!d.path || !d.path.startsWith('/')) error(`API call ${name} needs a path starting with /.`, n.id);
+      if (connections && !connections.includes(d.connection || 'agent')) {
+        warn(`API call ${name} uses the "${d.connection}" connection, which is not set up on this server.`, n.id);
+      }
       if (d.body) {
         try {
           JSON.parse(interpolateJson(d.body, {}));

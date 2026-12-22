@@ -8,7 +8,7 @@
 // This file has no database or network code: those come in through RuntimeDeps,
 // so the logic can be tested with fakes.
 
-import { EngineIO, EngineState, startFlow, stepFlow, StepResult } from '../engine/engine.js';
+import { EngineIO, EngineState, showCurrent, startFlow, stepFlow, StepResult } from '../engine/engine.js';
 import { FlowGraph } from '../engine/types.js';
 import { AgentCheck } from './agent-check.js';
 
@@ -21,6 +21,7 @@ export const RUNTIME_MESSAGES = {
   expired: 'Your session has expired. Please dial again.',
   outOfStep: 'Something went wrong. Please dial again.',
   unavailable: 'Service is temporarily unavailable. Please try again later.',
+  resumeOffer: 'You have an unfinished session.\n1. Continue where you left off\n2. Start again',
 } as const;
 
 export interface UssdRequest {
@@ -42,6 +43,10 @@ export interface SessionRecord {
   lastResponse: string;
   ended: boolean;
   updatedAt: Date;
+  /** A keyed hash of the agent's number, used only to find a dropped session. Never the number. */
+  phoneKey: string;
+  /** While asking "continue or start again": the dropped session it would continue. */
+  resumeFrom: string | null;
 }
 
 export interface LiveFlow {
@@ -59,6 +64,10 @@ export interface SessionStore {
     sessionId: string,
     work: (current: SessionRecord | null) => Promise<{ save: SessionRecord | null; result: T }>,
   ): Promise<T>;
+  /** The newest unfinished session for this agent on this flow, touched after `since`. */
+  findDropped(phoneKey: string, flowId: string, since: Date, exceptSessionId: string): Promise<SessionRecord | null>;
+  /** Removes a session that has been resumed or replaced. Returns it as it was. */
+  take(sessionId: string): Promise<SessionRecord | null>;
 }
 
 export interface RuntimeDeps {
@@ -68,11 +77,13 @@ export interface RuntimeDeps {
   /** A saved Live version: a session keeps the version it started on, even if a new one is promoted. */
   flowVersion(flowId: string, version: number): Promise<FlowGraph | null>;
   checkAgent(phoneNumber: string): Promise<AgentCheck>;
+  /** Keyed hash of a 254-format number. */
+  phoneKey(phone254: string): string;
   io(): EngineIO;
   now?(): Date;
 }
 
-export type ReplyKind = 'new' | 'step' | 'repeat' | 'refused' | 'error';
+export type ReplyKind = 'new' | 'step' | 'repeat' | 'refused' | 'error' | 'resume-offer' | 'resumed';
 
 export interface RuntimeReply {
   /** Plain text for Africa's Talking, starting with "CON " or "END ". */
@@ -84,7 +95,12 @@ export interface RuntimeReply {
   ended: boolean;
   /** Steps walked during this request, in order. */
   trace: string[];
+  /** When a dropped session was continued: its id, so reports can join the two. */
+  resumedFrom?: string;
 }
+
+/** What one request does to a session: the record to save (null deletes it) and the reply. */
+type Outcome = { save: SessionRecord | null; result: RuntimeReply };
 
 const end = (message: string, kind: ReplyKind = 'refused'): RuntimeReply => ({
   text: `END ${message}`,
@@ -106,7 +122,7 @@ export class UssdRuntime {
     if (!sessionId || sessionId.length > 100) return end(RUNTIME_MESSAGES.noSession);
     if (!(req.phoneNumber ?? '').trim()) return end(RUNTIME_MESSAGES.noPhone);
 
-    return this.deps.store.withSession(sessionId, async (current) => {
+    return this.deps.store.withSession<RuntimeReply>(sessionId, async (current): Promise<Outcome> => {
       const fresh = current && this.now().getTime() - current.updatedAt.getTime() <= SESSION_TTL_MS ? current : null;
 
       // Same text as last time: Africa's Talking repeated the request. Answer again, call nothing.
@@ -123,6 +139,7 @@ export class UssdRuntime {
         return this.begin(sessionId, req);
       }
 
+      if (fresh.resumeFrom) return this.answerResume(fresh, text);
       if (fresh.ended || !fresh.state) return { save: fresh, result: end(RUNTIME_MESSAGES.expired) };
 
       const prefix = fresh.lastText === '' ? '' : `${fresh.lastText}*`;
@@ -135,7 +152,7 @@ export class UssdRuntime {
     });
   }
 
-  private async begin(sessionId: string, req: UssdRequest) {
+  private async begin(sessionId: string, req: UssdRequest): Promise<Outcome> {
     const flow = await this.deps.flowForCode(req.serviceCode ?? '');
     if (!flow) return { save: null, result: end(RUNTIME_MESSAGES.noFlow) };
 
@@ -144,27 +161,79 @@ export class UssdRuntime {
       return { save: null, result: { ...end(agent.message), flowId: flow.flowId, flowVersion: flow.version } };
     }
 
-    const step = await startFlow(
-      flow.graph,
-      { agentName: agent.name, agentId: agent.agentId, agentPhone: agent.phoneNumber },
-      this.deps.io(),
-    );
-    return this.saveStep(
-      { sessionId, flowId: flow.flowId, flowVersion: flow.version, state: null, lastText: '', lastResponse: '', ended: false, updatedAt: this.now() },
-      '',
-      step,
-      'new',
-    );
+    const agentVars = { agentName: agent.name, agentId: agent.agentId, agentPhone: agent.phoneNumber };
+    const record: SessionRecord = {
+      sessionId,
+      flowId: flow.flowId,
+      flowVersion: flow.version,
+      state: null,
+      lastText: '',
+      lastResponse: '',
+      ended: false,
+      updatedAt: this.now(),
+      phoneKey: this.deps.phoneKey(agent.phoneNumber),
+      resumeFrom: null,
+    };
+
+    // The same agent dropped out of this flow less than 10 minutes ago: offer to carry on.
+    const since = new Date(this.now().getTime() - SESSION_TTL_MS);
+    const dropped = await this.deps.store.findDropped(record.phoneKey, flow.flowId, since, sessionId);
+    if (dropped) {
+      const response = `CON ${RUNTIME_MESSAGES.resumeOffer}`;
+      return {
+        save: {
+          ...record,
+          // Keep the agent's details so "Start again" can begin without a second agent check.
+          state: { nodeId: null, vars: agentVars, ended: false, page: 0 },
+          lastResponse: response,
+          resumeFrom: dropped.sessionId,
+        },
+        result: { text: response, kind: 'resume-offer' as ReplyKind, ended: false, flowId: flow.flowId, flowVersion: flow.version, trace: [] },
+      };
+    }
+
+    const step = await startFlow(flow.graph, agentVars, this.deps.io());
+    return this.saveStep(record, '', step, 'new');
   }
 
-  private async continue(session: SessionRecord, text: string, input: string) {
+  /** The agent answered "1. Continue where you left off / 2. Start again". */
+  private async answerResume(session: SessionRecord, text: string): Promise<Outcome> {
+    const choice = text.trim();
+    if (choice === '1') {
+      const old = await this.deps.store.take(session.resumeFrom!);
+      const graph = old?.state ? await this.deps.flowVersion(old.flowId, old.flowVersion) : null;
+      if (old?.state && graph) {
+        // Carry on with the old answers, on the version the old session started on.
+        const step = showCurrent(graph, old.state);
+        const result = this.saveStep({ ...session, flowVersion: old.flowVersion, resumeFrom: null }, text, step, 'resumed');
+        return { ...result, result: { ...result.result, resumedFrom: old.sessionId } };
+      }
+      // The old session has gone meanwhile: start again instead.
+    } else if (choice !== '2') {
+      const response = `CON Invalid selection.\n${RUNTIME_MESSAGES.resumeOffer}`;
+      return {
+        save: { ...session, lastText: text, lastResponse: response, updatedAt: this.now() },
+        result: { text: response, kind: 'resume-offer' as ReplyKind, ended: false, flowId: session.flowId, flowVersion: session.flowVersion, trace: [] },
+      };
+    } else {
+      await this.deps.store.take(session.resumeFrom!);
+    }
+
+    // Start again, on the version this session was opened with.
+    const graph = await this.deps.flowVersion(session.flowId, session.flowVersion);
+    if (!graph) return { save: null, result: end(RUNTIME_MESSAGES.unavailable, 'error') };
+    const step = await startFlow(graph, session.state?.vars ?? {}, this.deps.io());
+    return this.saveStep({ ...session, resumeFrom: null }, text, step, 'new');
+  }
+
+  private async continue(session: SessionRecord, text: string, input: string): Promise<Outcome> {
     const graph = await this.deps.flowVersion(session.flowId, session.flowVersion);
     if (!graph) return { save: null, result: end(RUNTIME_MESSAGES.unavailable, 'error') };
     const step = await stepFlow(graph, session.state!, input, this.deps.io());
     return this.saveStep(session, text, step, 'step');
   }
 
-  private saveStep(session: SessionRecord, text: string, step: StepResult, kind: ReplyKind) {
+  private saveStep(session: SessionRecord, text: string, step: StepResult, kind: ReplyKind): Outcome {
     const ended = step.state.ended;
     const record: SessionRecord = {
       ...session,

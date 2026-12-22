@@ -3,14 +3,21 @@ import { FlowsService } from './flows.service.js';
 import { CreateFlowDto, PromoteDto, PublishVersionDto, RollbackDto, UpdateFlowDto, ValidateDto } from './flows.dto.js';
 import { sanitizeGraph } from './sanitize.js';
 import { validateGraph } from '../engine/graph.js';
+import { SimulatorService } from '../simulator/simulator.service.js';
 
 @Controller()
 export class FlowsController {
-  constructor(private readonly flows: FlowsService) {}
+  constructor(
+    private readonly flows: FlowsService,
+    private readonly simulator: SimulatorService,
+  ) {}
 
   @Post('validate')
   validate(@Body() dto: ValidateDto) {
-    return validateGraph(sanitizeGraph(dto.graph));
+    return validateGraph(
+      sanitizeGraph(dto.graph),
+      this.simulator.connections.map((c) => c.name),
+    );
   }
 
   @Get(':env/flows')
