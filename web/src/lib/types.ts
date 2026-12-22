@@ -142,6 +142,34 @@ export type RuntimeStats = {
   slowestMs: number;
 };
 
+export type SessionOutcome = 'in-progress' | 'completed' | 'dropped' | 'refused' | 'error' | 'resumed';
+
+export type ReportSummary = {
+  days: number;
+  retentionDays: number;
+  perDay: Array<{ day: string; sessions: number; completed: number; dropped: number }>;
+  totals: Record<SessionOutcome, number>;
+  averageCompletedMs: number | null;
+  dropOff: Array<{ label: string; count: number }>;
+};
+
+export type SessionLogRow = {
+  sessionId: string;
+  flowName: string;
+  flowVersion: number | null;
+  serviceCode: string;
+  phoneLast3: string;
+  startedAt: string;
+  durationMs: number;
+  requests: number;
+  steps: number;
+  lastNodeLabel: string;
+  outcome: SessionOutcome;
+  note: string;
+};
+
+export type SessionLogPage = { page: number; pageSize: number; total: number; rows: SessionLogRow[] };
+
 export type TemplateInfo = { key: string; name: string; description: string; notes: string[] };
 
 export type SimStep = {

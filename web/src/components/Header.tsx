@@ -1,7 +1,7 @@
 import Link from 'next/link';
 import type { Environment } from '@/lib/types';
 
-export function Header({ env }: { env?: Environment }) {
+export function Header({ env, page }: { env?: Environment; page?: 'reports' }) {
   return (
     <>
       <header className="app-header">
@@ -12,6 +12,9 @@ export function Header({ env }: { env?: Environment }) {
           USSD Builder
         </Link>
         <div className="header-spacer" />
+        <Link href="/reports" className="header-link" aria-current={page === 'reports' ? 'page' : undefined}>
+          Reports
+        </Link>
         <nav className="env-switch" aria-label="Environment">
           <Link href="/sandbox" aria-current={env === 'sandbox' ? 'page' : undefined}>
             <span className="dot" aria-hidden="true" />

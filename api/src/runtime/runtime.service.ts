@@ -5,10 +5,11 @@ import { createHash, createHmac, timingSafeEqual } from 'crypto';
 import { DataSource, LessThan, MoreThan, Not, Repository } from 'typeorm';
 import { FlowEntity, FlowVersionEntity } from '../flows/flow.entities.js';
 import { FlowGraph } from '../engine/types.js';
-import { AGENT_MESSAGES, checkAgent } from './agent-check.js';
+import { ReportsService } from '../reports/reports.service.js';
+import { AGENT_MESSAGES, agentNumber, checkAgent } from './agent-check.js';
 import { backendIo, BackendTarget, callBackend, targetFor } from './backend-client.js';
 import { ApiConnection, DEFAULT_CONNECTION, loadConnections } from './connections.js';
-import { RUNTIME_MESSAGES, SESSION_TTL_MS, SessionRecord, SessionStore, UssdRequest, UssdRuntime } from './runtime.core.js';
+import { RUNTIME_MESSAGES, RuntimeReply, SESSION_TTL_MS, SessionRecord, SessionStore, UssdRequest, UssdRuntime } from './runtime.core.js';
 import { ServiceCodeEntity, UssdSessionEntity } from './runtime.entities.js';
 
 /** Shortest callback secret accepted. Shorter (or missing) turns the callback off. */
@@ -59,6 +60,7 @@ export class RuntimeService implements OnModuleDestroy {
   private readonly logger = new Logger('UssdRuntime');
   private readonly runtime: UssdRuntime;
   private readonly versionCache = new Map<string, FlowGraph>();
+  private readonly flowNames = new Map<string, string>();
   private readonly timings: number[] = [];
   private readonly sweepTimer: NodeJS.Timeout;
   private readonly warned = new Set<string>();
@@ -71,6 +73,7 @@ export class RuntimeService implements OnModuleDestroy {
     @InjectRepository(FlowVersionEntity) private readonly versions: Repository<FlowVersionEntity>,
     @InjectRepository(ServiceCodeEntity) private readonly codes: Repository<ServiceCodeEntity>,
     @InjectRepository(UssdSessionEntity) private readonly sessions: Repository<UssdSessionEntity>,
+    private readonly reports: ReportsService,
   ) {
     this.connections = loadConnections((key) => config.get<string>(key));
     this.runtime = new UssdRuntime({
@@ -140,6 +143,8 @@ export class RuntimeService implements OnModuleDestroy {
         text: body.text ?? '',
       });
       const ms = Math.round(performance.now() - started);
+      // The session log is written after the reply goes out, so it never slows the agent down.
+      void this.log(body, reply).catch((error: Error) => this.logger.warn(`Could not write the session log: ${error.name}`));
       this.recordTiming(ms);
       // No phone numbers, answers or session ids in the log: only what happened and how long it took.
       this.logger.log(`${reply.kind} reply in ${ms} ms${reply.ended ? ', session ended' : ''}${reply.flowVersion ? `, flow v${reply.flowVersion}` : ''}`);
@@ -150,6 +155,31 @@ export class RuntimeService implements OnModuleDestroy {
       this.logger.error(`Runtime failure: ${(error as Error).name}`);
       return `END ${RUNTIME_MESSAGES.unavailable}`;
     }
+  }
+
+  private async log(body: Partial<UssdRequest>, reply: RuntimeReply) {
+    const flowId = reply.flowId;
+    await this.reports.record({
+      sessionId: (body.sessionId ?? '').trim(),
+      serviceCode: body.serviceCode ?? '',
+      phone254: agentNumber(body.phoneNumber ?? ''),
+      reply,
+      flowName: flowId ? await this.flowName(flowId) : '',
+      labelOf: async (nodeId) => {
+        const graph = flowId && reply.flowVersion ? await this.flowVersion(flowId, reply.flowVersion) : null;
+        const node = graph?.nodes.find((n) => n.id === nodeId);
+        return node ? node.data?.label || node.type : nodeId;
+      },
+      at: new Date(),
+    });
+  }
+
+  private async flowName(flowId: string): Promise<string> {
+    const known = this.flowNames.get(flowId);
+    if (known) return known;
+    const flow = await this.flows.findOne({ where: { id: flowId }, select: { id: true, name: true } });
+    if (flow) this.flowNames.set(flowId, flow.name);
+    return flow?.name ?? '';
   }
 
   private recordTiming(ms: number) {
@@ -176,6 +206,7 @@ export class RuntimeService implements OnModuleDestroy {
     if (!link) return null;
     const flow = await this.flows.findOne({ where: { id: link.flowId, environment: 'live' } });
     if (!flow || flow.currentVersion < 1) return null;
+    this.flowNames.set(flow.id, flow.name);
     return { flowId: flow.id, version: flow.currentVersion, graph: flow.draft };
   }
 
@@ -194,6 +225,7 @@ export class RuntimeService implements OnModuleDestroy {
   private async sweep() {
     try {
       await this.sessions.delete({ updatedAt: LessThan(new Date(Date.now() - SESSION_TTL_MS)) });
+      await this.reports.sweep();
     } catch (error) {
       this.logger.warn(`Could not clear old sessions: ${(error as Error).name}`);
     }

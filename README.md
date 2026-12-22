@@ -61,6 +61,17 @@ Promote and roll back ask you to type the flow name. The server enforces every r
 
 Screen steps can offer **0. Back** to the previous screen (a switch in their settings).
 
+## Reports
+
+The **Reports** page (link in the header) shows sessions answered by Live flows: sessions per day,
+where agents drop off, average time to finish, and a list you can filter by flow and by how each
+session ended (completed, dropped, refused, error, resumed later).
+
+What is kept per session: the flow and version, the steps walked, the last step, timings, how it
+ended, and the **last 3 digits** of the agent's number. Typed answers and full numbers are never kept.
+A session with no reply for 10 minutes is marked *dropped*. Logs are deleted after
+`LOG_RETENTION_DAYS` (90 by default).
+
 ## Answering real calls (Africa's Talking)
 
 1. In `api/.env` set `USSD_CALLBACK_SECRET` to a long random value (`openssl rand -hex 32`).

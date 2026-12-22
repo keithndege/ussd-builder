@@ -4,7 +4,10 @@ import type {
   FlowGraph,
   FlowSummary,
   GraphIssues,
+  ReportSummary,
   RuntimeStats,
+  SessionLogPage,
+  SessionOutcome,
   ServerConfig,
   ServiceCodeLink,
   SimStep,
@@ -58,6 +61,13 @@ async function request<T>(path: string, init?: { method?: string; body?: unknown
   return json as T;
 }
 
+/** Builds a query string, leaving out empty values. */
+function query(values: Record<string, string | number | undefined>): string {
+  const params = new URLSearchParams();
+  for (const [key, value] of Object.entries(values)) if (value !== undefined && value !== '') params.set(key, String(value));
+  return params.toString();
+}
+
 export const api = {
   config: () => request<ServerConfig>('/config'),
   templates: () => request<TemplateInfo[]>('/templates'),
@@ -88,6 +98,10 @@ export const api = {
   removeServiceCode: (serviceCode: string) =>
     request<ServiceCodeLink[]>('/live/service-codes/remove', { method: 'POST', body: { serviceCode } }),
   runtimeStats: () => request<RuntimeStats>('/runtime/stats'),
+  reportSummary: (f: { days: number; flowId?: string }) =>
+    request<ReportSummary>(`/reports/summary?${query({ days: f.days, flowId: f.flowId })}`),
+  reportSessions: (f: { days: number; flowId?: string; outcome?: SessionOutcome; page?: number }) =>
+    request<SessionLogPage>(`/reports/sessions?${query(f)}`),
 
   simStart: (body: { flowId: string; graph: FlowGraph; mode: 'mock' | 'test-api' }) =>
     request<SimStep>('/simulator/start', { method: 'POST', body }),
