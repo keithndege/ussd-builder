@@ -21,6 +21,7 @@ You need Node.js 20 or newer and Docker.
    cp .env.example .env        # then edit the three values; pick your own password
    docker compose up -d
    ```
+   The compose file publishes PostgreSQL on host port 5433 by default so it does not conflict with projects using 5432. Set `DB_HOST_PORT` in the root `.env` if 5433 is also in use.
 2. **API.**
    ```bash
    cd api
@@ -28,15 +29,16 @@ You need Node.js 20 or newer and Docker.
    npm install
    npm run start:dev           # http://localhost:4000/api/health should say connected
    ```
+   For a host-running API, `DB_PORT` must match the published host port (5433 by default). Docker containers that connect to this database by Compose network would still use port 5432 internally.
 3. **UI.**
    ```bash
    cd web
    cp .env.example .env.local
    npm install
-   npm run dev                 # http://localhost:3001
+   npm run dev                 # prints the address, e.g. http://localhost:3000 (moves to the next free port if busy)
    ```
 
-Open `http://localhost:3001`. Use **View the journey** to see your existing `index.js` flow drawn on the canvas, then **Copy to Sandbox** to edit a copy.
+Open the address `npm run dev` printed. Use **View the journey** to see your existing `index.js` flow drawn on the canvas, then **Copy to Sandbox** to edit a copy.
 
 ## How Sandbox and Live work
 
