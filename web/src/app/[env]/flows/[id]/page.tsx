@@ -11,7 +11,7 @@ import { IssuesPanel } from '@/components/IssuesPanel';
 import { SimulatorPanel } from '@/components/SimulatorPanel';
 import { Toast } from '@/components/Dialog';
 import { VersionsPanel } from '@/components/VersionsPanel';
-import { FlowWorkspace, type WorkspaceHandle } from '@/components/FlowWorkspace';
+import { FlowWorkspace, type HistoryState, type WorkspaceHandle } from '@/components/FlowWorkspace';
 import { api, ApiError } from '@/lib/api';
 import type { Environment, FlowDetail, GraphIssues, ServerConfig, VersionSummary } from '@/lib/types';
 
@@ -75,6 +75,7 @@ function Editor({ env, initialFlow, config }: { env: Environment; initialFlow: F
   const [activeNode, setActiveNode] = useState<string | null>(null);
   const [dialog, setDialog] = useState<Dialog>(null);
   const [toast, setToast] = useState<{ text: string; error?: boolean } | null>(null);
+  const [history, setHistory] = useState<HistoryState>({ canUndo: false, canRedo: false });
 
   const say = useCallback((text: string, isError = false) => {
     setToast({ text, error: isError });
@@ -216,6 +217,29 @@ function Editor({ env, initialFlow, config }: { env: Environment; initialFlow: F
         </button>
         {!readOnly && (
           <>
+            <button
+              type="button"
+              className="btn btn-sm btn-quiet"
+              onClick={() => ref.current?.undo()}
+              disabled={!history.canUndo}
+              title="Undo (Ctrl+Z)"
+              aria-label="Undo"
+            >
+              <Icon name="undo" size={14} />
+            </button>
+            <button
+              type="button"
+              className="btn btn-sm btn-quiet"
+              onClick={() => ref.current?.redo()}
+              disabled={!history.canRedo}
+              title="Redo (Ctrl+Shift+Z)"
+              aria-label="Redo"
+            >
+              <Icon name="redo" size={14} />
+            </button>
+            <button type="button" className="btn btn-sm" onClick={() => ref.current?.tidy()} title="Lay the flow out left to right">
+              <Icon name="layout" size={14} /> Tidy layout
+            </button>
             <button type="button" className="btn btn-sm btn-primary" onClick={() => void saveDraft()} disabled={busy || !dirty}>
               Save draft
             </button>
@@ -226,7 +250,15 @@ function Editor({ env, initialFlow, config }: { env: Environment; initialFlow: F
         )}
       </div>
 
-      <FlowWorkspace ref={ref} initialGraph={initialFlow.draft} readOnly={readOnly} activeNodeId={activeNode} onDirty={markDirty} />
+      <FlowWorkspace
+        ref={ref}
+        initialGraph={initialFlow.draft}
+        readOnly={readOnly}
+        activeNodeId={activeNode}
+        onDirty={markDirty}
+        onHistoryChange={setHistory}
+        onNotice={say}
+      />
 
       {drawer === 'test' && !readOnly && (
         <SimulatorPanel
@@ -253,7 +285,9 @@ function Editor({ env, initialFlow, config }: { env: Environment; initialFlow: F
           onClose={() => setDrawer(null)}
         />
       )}
-      {drawer === 'issues' && issues && <IssuesPanel issues={issues} onClose={() => setDrawer(null)} />}
+      {drawer === 'issues' && issues && (
+        <IssuesPanel issues={issues} onSelect={(id) => ref.current?.focusNode(id)} onClose={() => setDrawer(null)} />
+      )}
 
       {dialog?.kind === 'promote' && (
         <ConfirmNameDialog

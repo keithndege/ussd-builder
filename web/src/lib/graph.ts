@@ -74,6 +74,7 @@ export function graphToFlow(graph: FlowGraph, readOnly: boolean): { nodes: RfNod
     source: e.source,
     target: e.target,
     sourceHandle: e.sourceHandle ?? 'next',
+    type: 'insertable',
     deletable: !readOnly,
   }));
   return { nodes, edges };

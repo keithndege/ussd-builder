@@ -30,10 +30,10 @@ export function FlowNodeCard({ id, type, data, selected }: NodeProps<RfNode>) {
     updateNodeInternals(id);
   }, [id, handleKey, updateNodeInternals]);
 
-  const active = (data as { __active?: boolean }).__active;
+  const { __active: active, __moving: moving } = data as { __active?: boolean; __moving?: boolean };
 
   return (
-    <div className={`flow-node${selected ? ' selected' : ''}${active ? ' active' : ''}`}>
+    <div className={`flow-node${selected ? ' selected' : ''}${active ? ' active' : ''}${moving ? ' moving' : ''}`}>
       {nodeType !== 'start' && <Handle type="target" position={Position.Left} style={{ top: 22 }} />}
       <div className="node-head">
         <span className={iconClass(nodeType)}>

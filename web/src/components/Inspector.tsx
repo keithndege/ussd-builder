@@ -2,6 +2,7 @@
 
 import { Icon } from './Icon';
 import { API_OUTCOMES, KIND_LABELS, OUTCOME_LABELS, type RfNode } from '@/lib/graph';
+import type { Direction } from '@/lib/graphOps';
 import type { ApiOutcome, NodeData, ValidatorKind } from '@/lib/types';
 
 const VALIDATORS: Array<{ value: ValidatorKind; label: string }> = [
@@ -19,10 +20,16 @@ export function Inspector({
   node,
   readOnly,
   onChange,
+  onMoveOption,
+  onDuplicate,
+  onMoveStep,
 }: {
   node: RfNode | null;
   readOnly: boolean;
   onChange: (id: string, patch: Partial<NodeData>) => void;
+  onMoveOption: (nodeId: string, optionId: string, direction: Direction) => void;
+  onDuplicate: (nodeId: string) => void;
+  onMoveStep: (nodeId: string) => void;
 }) {
   if (!node) {
     return (
@@ -68,6 +75,16 @@ export function Inspector({
   return (
     <aside className="inspector" aria-label="Step settings">
       <h3>{KIND_LABELS[type]} settings</h3>
+      {!readOnly && type !== 'start' && (
+        <div className="step-actions">
+          <button type="button" className="btn btn-sm" onClick={() => onDuplicate(node.id)} title="Duplicate (Ctrl+D)">
+            <Icon name="copy" size={14} /> Duplicate
+          </button>
+          <button type="button" className="btn btn-sm" onClick={() => onMoveStep(node.id)} title="Take this step out and put it on another line">
+            <Icon name="move" size={14} /> Move step
+          </button>
+        </div>
+      )}
       <fieldset disabled={readOnly}>
         <div className="field">
           <label htmlFor={fid('label')}>Name on canvas</label>
@@ -101,8 +118,8 @@ export function Inspector({
             {!d.listVar ? (
               <div className="field">
                 <span className="label">Options</span>
-                {(d.options ?? []).map((option, index) => (
-                  <div className="option-row" key={option.id}>
+                {(d.options ?? []).map((option, index, all) => (
+                  <div className={`option-row${readOnly ? '' : ' option-row-tools'}`} key={option.id}>
                     <input
                       className="input"
                       aria-label={`Option ${index + 1} text`}
@@ -122,6 +139,28 @@ export function Inspector({
                         })
                       }
                     />
+                    {!readOnly && (
+                      <>
+                        <button
+                          type="button"
+                          className="icon-btn icon-btn-plain"
+                          aria-label={`Move option ${index + 1} up`}
+                          disabled={index === 0}
+                          onClick={() => onMoveOption(node.id, option.id, 'up')}
+                        >
+                          <Icon name="up" size={15} />
+                        </button>
+                        <button
+                          type="button"
+                          className="icon-btn icon-btn-plain"
+                          aria-label={`Move option ${index + 1} down`}
+                          disabled={index === all.length - 1}
+                          onClick={() => onMoveOption(node.id, option.id, 'down')}
+                        >
+                          <Icon name="down" size={15} />
+                        </button>
+                      </>
+                    )}
                     <button
                       type="button"
                       className="icon-btn"

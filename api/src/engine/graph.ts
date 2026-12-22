@@ -40,9 +40,15 @@ export function nextNodeId(
   return edge ? edge.target : null;
 }
 
+/** One problem found by the flow check. `nodeId` names the step it is about, when there is one. */
+export interface GraphIssue {
+  message: string;
+  nodeId?: string;
+}
+
 export interface GraphIssues {
-  errors: string[];
-  warnings: string[];
+  errors: GraphIssue[];
+  warnings: GraphIssue[];
 }
 
 const USSD_SCREEN_LIMIT = 182;
@@ -53,29 +59,31 @@ function nodeName(n: FlowNode): string {
 
 /** Checks a graph. Errors block publishing; warnings are shown but allowed. */
 export function validateGraph(graph: FlowGraph): GraphIssues {
-  const errors: string[] = [];
-  const warnings: string[] = [];
+  const errors: GraphIssue[] = [];
+  const warnings: GraphIssue[] = [];
+  const error = (message: string, nodeId?: string) => errors.push(nodeId ? { message, nodeId } : { message });
+  const warn = (message: string, nodeId?: string) => warnings.push(nodeId ? { message, nodeId } : { message });
 
   if (!graph || !Array.isArray(graph.nodes) || !Array.isArray(graph.edges)) {
-    return { errors: ['The flow is empty or malformed.'], warnings };
+    return { errors: [{ message: 'The flow is empty or malformed.' }], warnings };
   }
 
   const ids = new Set<string>();
   for (const n of graph.nodes) {
-    if (ids.has(n.id)) errors.push(`Two nodes share the id ${n.id}.`);
+    if (ids.has(n.id)) error(`Two nodes share the id ${n.id}.`, n.id);
     ids.add(n.id);
   }
 
   const starts = graph.nodes.filter((n) => n.type === 'start');
-  if (starts.length === 0) errors.push('Add a Start node.');
-  if (starts.length > 1) errors.push('Use only one Start node.');
+  if (starts.length === 0) error('Add a Start node.');
+  if (starts.length > 1) error('Use only one Start node.', starts[1].id);
   if (!graph.nodes.some((n) => n.type === 'end')) {
-    warnings.push('There is no End node, so a session never closes cleanly.');
+    warn('There is no End node, so a session never closes cleanly.');
   }
 
   for (const e of graph.edges) {
     if (!ids.has(e.source) || !ids.has(e.target)) {
-      errors.push('A connection points to a node that no longer exists.');
+      error('A connection points to a node that no longer exists.', ids.has(e.source) ? e.source : undefined);
       break;
     }
   }
@@ -87,55 +95,55 @@ export function validateGraph(graph: FlowGraph): GraphIssues {
     const name = nodeName(n);
 
     if (n.type === 'menu') {
-      if (!d.listVar && (d.options ?? []).length === 0) errors.push(`Menu ${name} needs at least one option.`);
-      if (d.listVar && !d.labelField && !d.labelTemplate) errors.push(`Menu ${name} builds from a list, so it needs a label field.`);
-      if (!d.saveAs) warnings.push(`Menu ${name} does not save the choice to a variable.`);
+      if (!d.listVar && (d.options ?? []).length === 0) error(`Menu ${name} needs at least one option.`, n.id);
+      if (d.listVar && !d.labelField && !d.labelTemplate) error(`Menu ${name} builds from a list, so it needs a label field.`, n.id);
+      if (!d.saveAs) warn(`Menu ${name} does not save the choice to a variable.`, n.id);
       if (!d.listVar) {
         const text = [d.message ?? '', ...(d.options ?? []).map((o, i) => `${i + 1}. ${o.label}`)].join('\n');
         if (text.length > USSD_SCREEN_LIMIT) {
-          warnings.push(`Menu ${name} is about ${text.length} characters. Phones show roughly ${USSD_SCREEN_LIMIT}.`);
+          warn(`Menu ${name} is about ${text.length} characters. Phones show roughly ${USSD_SCREEN_LIMIT}.`, n.id);
         }
       }
     }
     if (n.type === 'input') {
-      if (!d.saveAs) errors.push(`Input ${name} needs a variable name to save the answer.`);
-      if (!d.message) errors.push(`Input ${name} needs a prompt.`);
+      if (!d.saveAs) error(`Input ${name} needs a variable name to save the answer.`, n.id);
+      if (!d.message) error(`Input ${name} needs a prompt.`, n.id);
     }
     if (n.type === 'api') {
-      if (!d.path || !d.path.startsWith('/')) errors.push(`API call ${name} needs a path starting with /.`);
+      if (!d.path || !d.path.startsWith('/')) error(`API call ${name} needs a path starting with /.`, n.id);
       if (d.body) {
         try {
           JSON.parse(interpolateJson(d.body, {}));
         } catch {
-          errors.push(`API call ${name} has a body that is not valid JSON.`);
+          error(`API call ${name} has a body that is not valid JSON.`, n.id);
         }
       }
       if (d.mockResponse) {
         try {
           JSON.parse(d.mockResponse);
         } catch {
-          errors.push(`API call ${name} has a test response that is not valid JSON.`);
+          error(`API call ${name} has a test response that is not valid JSON.`, n.id);
         }
       }
     }
     if (n.type === 'condition') {
-      if (!d.variable) errors.push(`Condition ${name} needs a variable to check.`);
+      if (!d.variable) error(`Condition ${name} needs a variable to check.`, n.id);
     }
     if ((n.type === 'message' || n.type === 'confirm' || n.type === 'end') && !d.message) {
-      errors.push(`${n.type === 'end' ? 'End' : n.type === 'confirm' ? 'Confirm' : 'Message'} ${name} needs text.`);
+      error(`${n.type === 'end' ? 'End' : n.type === 'confirm' ? 'Confirm' : 'Message'} ${name} needs text.`, n.id);
     }
     if ((d.message?.length ?? 0) > USSD_SCREEN_LIMIT) {
-      warnings.push(`The text of ${name} is longer than ${USSD_SCREEN_LIMIT} characters.`);
+      warn(`The text of ${name} is longer than ${USSD_SCREEN_LIMIT} characters.`, n.id);
     }
 
     // Every exit should lead somewhere.
     for (const handle of outputHandles(n)) {
       if (handle === 'empty') continue; // optional exit of list menus
-      const out =graph.edges.filter((e) => e.source === n.id && (e.sourceHandle ?? 'next') === handle);
+      const out = graph.edges.filter((e) => e.source === n.id && (e.sourceHandle ?? 'next') === handle);
       if (out.length === 0) {
-        warnings.push(`${nodeName(n)} has an exit "${handle.replace('opt:', 'option ')}" that goes nowhere.`);
+        warn(`${nodeName(n)} has an exit "${handle.replace('opt:', 'option ')}" that goes nowhere.`, n.id);
       } else if (out.length > 1) {
-        warnings.push(`${nodeName(n)} has more than one connection from "${handle}". Only the first is used.`);
+        warn(`${nodeName(n)} has more than one connection from "${handle}". Only the first is used.`, n.id);
       }
     }
   }
@@ -155,7 +163,7 @@ export function validateGraph(graph: FlowGraph): GraphIssues {
       }
     }
     for (const n of graph.nodes) {
-      if (!seen.has(n.id)) warnings.push(`${nodeName(n)} cannot be reached from Start.`);
+      if (!seen.has(n.id)) warn(`${nodeName(n)} cannot be reached from Start.`, n.id);
     }
   }
 

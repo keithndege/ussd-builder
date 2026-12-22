@@ -103,7 +103,10 @@ export type VersionSummary = {
 
 export type VersionDetail = VersionSummary & { graph: FlowGraph };
 
-export type GraphIssues = { errors: string[]; warnings: string[] };
+/** One problem from the flow check. `nodeId` is the step it is about, when there is one. */
+export type GraphIssue = { message: string; nodeId?: string };
+
+export type GraphIssues = { errors: GraphIssue[]; warnings: GraphIssue[] };
 
 export type ServerConfig = {
   ussdEnv: 'test' | 'production';

@@ -57,7 +57,7 @@ export function SimulatorPanel({
       onActiveNode(step.activeNodeId);
     } catch (e) {
       const err = e as ApiError;
-      const details = err.issues?.errors?.length ? ` ${err.issues.errors.join(' ')}` : '';
+      const details = err.issues?.errors?.length ? ` ${err.issues.errors.map((i) => i.message).join(' ')}` : '';
       setError(`${err.message}${details}`);
     } finally {
       setBusy(false);

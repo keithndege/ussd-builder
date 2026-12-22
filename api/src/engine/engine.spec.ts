@@ -43,11 +43,11 @@ describe('existing journey template', () => {
     expect(new Set(graph.nodes.map((n) => n.id)).size).toBe(graph.nodes.length);
   });
   it('has no dangling connections or unreachable nodes', () => {
-    expect(issues.warnings.filter((w) => w.includes('cannot be reached'))).toEqual([]);
-    expect(issues.warnings.filter((w) => w.includes('goes nowhere'))).toEqual([]);
+    expect(issues.warnings.filter((w) => w.message.includes('cannot be reached'))).toEqual([]);
+    expect(issues.warnings.filter((w) => w.message.includes('goes nowhere'))).toEqual([]);
   });
   it('keeps every screen under about 182 characters', () => {
-    const long = issues.warnings.filter((w) => w.includes('characters'));
+    const long = issues.warnings.filter((w) => w.message.includes('characters'));
     // Report which screens are too long so the template can be fixed.
     expect(long).toEqual([]);
   });
@@ -228,8 +228,22 @@ describe('graph validation', () => {
       nodes: [{ id: 'i', type: 'input', position: { x: 0, y: 0 }, data: {} }],
       edges: [],
     });
-    expect(issues.errors).toContain('Add a Start node.');
-    expect(issues.errors.some((e) => e.includes('needs a variable name'))).toBe(true);
+    expect(issues.errors).toContainEqual({ message: 'Add a Start node.' });
+    expect(issues.errors.some((e) => e.message.includes('needs a variable name'))).toBe(true);
+  });
+  it('names the step each problem is about, so the canvas can jump to it', () => {
+    const issues = validateGraph({
+      nodes: [
+        { id: 'go', type: 'start', position: { x: 0, y: 0 }, data: {} },
+        { id: 'ask', type: 'input', position: { x: 0, y: 0 }, data: { message: 'Name?' } },
+        { id: 'lost', type: 'end', position: { x: 0, y: 0 }, data: { message: 'Bye' } },
+      ],
+      edges: [{ id: 'e1', source: 'go', target: 'ask', sourceHandle: 'next' }],
+    });
+    const saveAs = issues.errors.find((e) => e.message.includes('needs a variable name'));
+    expect(saveAs?.nodeId).toBe('ask');
+    expect(issues.warnings.find((w) => w.message.includes('goes nowhere'))?.nodeId).toBe('ask');
+    expect(issues.warnings.find((w) => w.message.includes('cannot be reached'))?.nodeId).toBe('lost');
   });
   it('stops infinite loops', async () => {
     const graph: FlowGraph = {

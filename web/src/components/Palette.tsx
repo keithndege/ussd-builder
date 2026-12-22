@@ -5,9 +5,9 @@ import type { NodeType } from '@/lib/types';
 
 export const DRAG_TYPE = 'application/x-ussd-node';
 
-type Item = { type: NodeType; title: string; hint: string; logic?: boolean };
+export type Item = { type: NodeType; title: string; hint: string; logic?: boolean };
 
-const SCREENS: Item[] = [
+export const SCREENS: Item[] = [
   { type: 'menu', title: 'Menu', hint: 'Numbered choices' },
   { type: 'input', title: 'Question', hint: 'Typed answer, checked' },
   { type: 'confirm', title: 'Confirm', hint: '1 confirm, 2 cancel' },
@@ -15,7 +15,7 @@ const SCREENS: Item[] = [
   { type: 'end', title: 'End', hint: 'Close the session' },
 ];
 
-const LOGIC: Item[] = [
+export const LOGIC: Item[] = [
   { type: 'api', title: 'API call', hint: 'Talk to the backend', logic: true },
   { type: 'condition', title: 'Condition', hint: 'Branch on a value', logic: true },
 ];
